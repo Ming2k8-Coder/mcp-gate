@@ -1007,7 +1007,7 @@
     const elS = document.getElementById('ovSwarmSub');
     if (elT) elT.textContent = status;
     if (elH) elH.textContent = `${tools} tools · ${calls} calls`;
-    if (elS) elS.textContent = `${workers} workers · ${pending} pending`;
+    if (elS && !elS.dataset.orchManaged) elS.textContent = `${workers} workers · ${pending} pending`;
   }
 
   function showNode(key) {
@@ -1098,7 +1098,7 @@
         newestKey = `${last.ts}|${last.agent}|${last.tag}|${last.msg}`;
       }
 
-      if (initialized && newestKey && newestKey !== lastEventKey) {
+      if (events.length > 0 && (!initialized || newestKey !== lastEventKey)) {
         firePacket('orchPacket1');
         setTimeout(() => firePacket('orchPacket2'), 180);
       }
@@ -1116,7 +1116,10 @@
       }
 
       const ovS = document.getElementById('ovSwarmSub');
-      if (ovS) ovS.textContent = `${discovered.size} agents · ${tasks.filter((t) => t.status === 'pending').length} pending`;
+      if (ovS) {
+        ovS.dataset.orchManaged = '1';
+        ovS.textContent = `${discovered.size} agents · ${tasks.filter((t) => t.status === 'pending').length} pending`;
+      }
     } catch (_) {}
   }
 
