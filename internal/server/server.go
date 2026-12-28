@@ -92,8 +92,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// Security headers on all responses.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
-	// CORS only on MCP / discovery endpoints — never on /api/* or /oauth/*.
-	corsPath := path == "/mcp" || path == "/sse" || path == "/messages" || strings.HasPrefix(path, "/.well-known/")
+	// CORS only on MCP / discovery / public icon endpoints — never on /api/* or /oauth/*.
+	corsPath := path == "/mcp" || path == "/sse" || path == "/messages" || strings.HasPrefix(path, "/.well-known/") || isIconPath(path)
 	if corsPath {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, DELETE, HEAD")
@@ -126,6 +126,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.ico":
+		serveIcon(w, r, "image/x-icon", dashboard.FaviconICO)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.svg":
+		serveIcon(w, r, "image/svg+xml", dashboard.IconSVG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && (path == "/icon.png" || path == "/apple-touch-icon.png"):
+		serveIcon(w, r, "image/png", dashboard.IconPNG)
 	case path == "/.well-known/oauth-authorization-server" || path == "/.well-known/openid-configuration":
 		s.handleOAuthMeta(w, r, snap.PublicURL)
 	case path == "/.well-known/oauth-protected-resource" || strings.HasPrefix(path, "/.well-known/oauth-protected-resource/"):
@@ -210,7 +216,27 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func isIconPath(path string) bool {
+	switch path {
+	case "/favicon.ico", "/favicon.svg", "/icon.png", "/apple-touch-icon.png":
+		return true
+	}
+	return false
+}
+
+func serveIcon(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
 func isPublicPath(path string) bool {
+	if isIconPath(path) {
+		return true
+	}
 	switch path {
 	case "/.well-known/oauth-authorization-server",
 		"/.well-known/openid-configuration",
@@ -337,6 +363,7 @@ func (s *Server) handleOAuthMeta(w http.ResponseWriter, r *http.Request, publicU
 	base := s.baseURL(r, publicURL)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                base,
+		"logo_uri":                              base + "/icon.png",
 		"authorization_endpoint":                base + "/oauth/authorize",
 		"token_endpoint":                        base + "/oauth/token",
 		"registration_endpoint":                 base + "/oauth/register",
@@ -546,6 +573,7 @@ func renderOAuthMessagePage(w http.ResponseWriter, status int, title, msg string
 	}
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" href="/favicon.ico">
 <title>%s — mcp-gate</title><style>%s</style></head>
 <body><div class="card"><h2>%s</h2><p class="err">%s</p>%s</div></body></html>`,
 		html.EscapeString(title),
@@ -570,6 +598,7 @@ func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, err
 	}
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" href="/favicon.ico">
 <title>Authorize mcp-gate</title><style>%s</style></head>
 <body>
 <form method="POST" action="/oauth/authorize" class="card">
@@ -779,7 +808,7 @@ type rpcMsg struct {
 	Params  json.RawMessage `json:"params"`
 }
 
-func (s *Server) handleRPC(ctx context.Context, msg rpcMsg) map[string]any {
+func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[string]any {
 	reply := func(result any) map[string]any {
 		return map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result}
 	}
@@ -804,7 +833,23 @@ func (s *Server) handleRPC(ctx context.Context, msg rpcMsg) map[string]any {
 				"resources": map[string]any{},
 				"prompts":   map[string]any{},
 			},
-			"serverInfo": map[string]any{"name": "mcp-gate", "version": config.Version},
+			"serverInfo": map[string]any{
+				"name":    "mcp-gate",
+				"title":   "MCP Gate",
+				"version": config.Version,
+				"icons": []map[string]any{
+					{
+						"src":      baseURL + "/icon.png",
+						"mimeType": "image/png",
+						"sizes":    []string{"192x192"},
+					},
+					{
+						"src":      baseURL + "/favicon.svg",
+						"mimeType": "image/svg+xml",
+						"sizes":    []string{"any"},
+					},
+				},
+			},
 		})
 	case "notifications/initialized":
 		return nil
@@ -988,9 +1033,10 @@ func (s *Server) handleMCPPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	base := s.baseURL(r, s.cfg.Snapshot().PublicURL)
 	var outs []map[string]any
 	for _, m := range msgs {
-		if out := s.handleRPC(r.Context(), m); out != nil {
+		if out := s.handleRPC(r.Context(), base, m); out != nil {
 			outs = append(outs, out)
 		}
 	}
@@ -1127,7 +1173,8 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	out := s.handleRPC(r.Context(), msg)
+	base := s.baseURL(r, s.cfg.Snapshot().PublicURL)
+	out := s.handleRPC(r.Context(), base, msg)
 	if out != nil && sid != "" {
 		s.mu.Lock()
 		sess := s.sseSessions[sid]

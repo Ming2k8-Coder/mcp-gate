@@ -401,6 +401,65 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 	}
 }
 
+func TestPublicIconEndpointsAndMetadata(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	cfg.StaticPublicURL = "https://mcp.ngxc.io.vn"
+	cfg.SetTunnelState("cloudflare", "https://mcp.ngxc.io.vn", "")
+	h := srv.Handler()
+
+	// Public icon endpoints work without auth for both GET and HEAD, even behind tunnel headers
+	for _, tc := range []struct {
+		path string
+		ct   string
+	}{
+		{"/favicon.ico", "image/x-icon"},
+		{"/favicon.svg", "image/svg+xml"},
+		{"/icon.png", "image/png"},
+		{"/apple-touch-icon.png", "image/png"},
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			req := httptest.NewRequest(method, tc.path, nil)
+			req.Host = "mcp.ngxc.io.vn"
+			req.Header.Set("Cf-Ray", "test-ray")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s: expected 200, got %d", method, tc.path, rec.Code)
+			}
+			if gotCT := rec.Header().Get("Content-Type"); !strings.Contains(gotCT, tc.ct) {
+				t.Fatalf("%s %s: expected Content-Type %q, got %q", method, tc.path, tc.ct, gotCT)
+			}
+			if method == http.MethodGet && rec.Body.Len() == 0 {
+				t.Fatalf("GET %s: expected non-empty body", tc.path)
+			}
+			if method == http.MethodHead && rec.Body.Len() != 0 {
+				t.Fatalf("HEAD %s: expected empty body, got %d bytes", tc.path, rec.Body.Len())
+			}
+		}
+	}
+
+	// OAuth authorization server metadata exposes logo_uri
+	metaReq := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server", nil)
+	metaReq.Host = "mcp.ngxc.io.vn"
+	metaRec := httptest.NewRecorder()
+	h.ServeHTTP(metaRec, metaReq)
+	if metaRec.Code != http.StatusOK || !strings.Contains(metaRec.Body.String(), `"logo_uri":"https://mcp.ngxc.io.vn/icon.png"`) {
+		t.Fatalf("expected logo_uri in oauth metadata, got %d: %s", metaRec.Code, metaRec.Body.String())
+	}
+
+	// MCP initialize exposes serverInfo.icons (SEP-973)
+	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`
+	initReq := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(initBody))
+	initReq.Host = "mcp.ngxc.io.vn"
+	initRec := httptest.NewRecorder()
+	h.ServeHTTP(initRec, initReq)
+	if initRec.Code != http.StatusOK ||
+		!strings.Contains(initRec.Body.String(), `"src":"https://mcp.ngxc.io.vn/icon.png"`) ||
+		!strings.Contains(initRec.Body.String(), `"src":"https://mcp.ngxc.io.vn/favicon.svg"`) {
+		t.Fatalf("expected serverInfo.icons in initialize response, got %d: %s", initRec.Code, initRec.Body.String())
+	}
+}
+
 func osMkdirAndWrite(path, content string) error {
 	return config.WriteFileAtomic(path, []byte(content), 0o644)
 }
