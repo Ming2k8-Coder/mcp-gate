@@ -72,8 +72,40 @@
     <!-- TAB 1: OVERVIEW & TELEMETRY -->
     <section class="tab-panel active" id="tab-overview" data-panel="overview">
       <div class="section-head">
-        <h2>Overview &amp; Telemetry</h2>
-        <span class="muted">Live MCP endpoint, payload efficiency, and per-tool metrics</span>
+        <h2>Overview</h2>
+        <span class="muted">Click any node for live status &amp; quick actions</span>
+      </div>
+
+      <div class="card">
+        <div class="ov-diagram" id="ovDiagram" role="group" aria-label="Interactive system diagram">
+          <button type="button" class="ov-node" data-ov-node="tunnel">
+            <span class="ov-node-title">Endpoint / Tunnel</span>
+            <span class="ov-node-sub" id="ovTunnelSub">checking...</span>
+          </button>
+          <span class="swarm-arrow" aria-hidden="true">→</span>
+          <button type="button" class="ov-node swarm-hub" data-ov-node="hub">
+            <span class="ov-node-title">mcp-gate</span>
+            <span class="ov-node-sub" id="ovHubSub">0 tools · 0 calls</span>
+          </button>
+          <span class="swarm-arrow" aria-hidden="true">→</span>
+          <button type="button" class="ov-node" data-ov-node="swarm">
+            <span class="ov-node-title">Swarm &amp; Workers</span>
+            <span class="ov-node-sub" id="ovSwarmSub">0 workers · 0 pending</span>
+          </button>
+          <span class="swarm-arrow" aria-hidden="true">→</span>
+          <button type="button" class="ov-node" data-ov-node="security">
+            <span class="ov-node-title">Security &amp; Tools</span>
+            <span class="ov-node-sub" id="ovSecSub">jail &amp; allowlist</span>
+          </button>
+        </div>
+        <div class="ov-inspector" id="ovInspector" hidden>
+          <div class="ov-inspector-head">
+            <strong id="ovInsTitle">Node</strong>
+            <button type="button" id="ovInsClose" aria-label="Close">×</button>
+          </div>
+          <div class="ov-inspector-body" id="ovInsBody"></div>
+          <div class="sw-actions" id="ovInsActions"></div>
+        </div>
       </div>
 
       <div class="kpi-grid">

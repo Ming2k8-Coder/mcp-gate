@@ -979,3 +979,80 @@
     if (panel && panel.classList.contains('active')) loadSwarm();
   }, 5000);
 })();
+
+// --- Interactive Overview Diagram ---
+(function initOverviewDiagram() {
+  const diagram = document.getElementById('ovDiagram');
+  const inspector = document.getElementById('ovInspector');
+  if (!diagram || !inspector) return;
+
+  const titleEl = document.getElementById('ovInsTitle');
+  const bodyEl = document.getElementById('ovInsBody');
+  const actionsEl = document.getElementById('ovInsActions');
+  const closeBtn = document.getElementById('ovInsClose');
+
+  const switchTab = (tab) => {
+    const btn = document.querySelector(`.nav-item[data-tab="${tab}"]`);
+    if (btn) btn.click();
+  };
+
+  function syncLabels() {
+    const tools = document.getElementById('stTools')?.textContent || '0';
+    const calls = document.getElementById('stCalls')?.textContent || '0';
+    const status = document.getElementById('statusText')?.textContent || 'ready';
+    const workers = document.getElementById('swWorkers')?.textContent || '0';
+    const pending = document.getElementById('swPending')?.textContent || '0';
+    const elT = document.getElementById('ovTunnelSub');
+    const elH = document.getElementById('ovHubSub');
+    const elS = document.getElementById('ovSwarmSub');
+    if (elT) elT.textContent = status;
+    if (elH) elH.textContent = `${tools} tools · ${calls} calls`;
+    if (elS) elS.textContent = `${workers} workers · ${pending} pending`;
+  }
+
+  function showNode(key) {
+    diagram.querySelectorAll('.ov-node').forEach((n) => n.classList.toggle('selected', n.getAttribute('data-ov-node') === key));
+    actionsEl.innerHTML = '';
+    if (key === 'tunnel') {
+      titleEl.textContent = 'Endpoint / Tunnel';
+      bodyEl.textContent = `Status: ${document.getElementById('statusText')?.textContent || 'unknown'}. Manage Cloudflare / Tailscale Funnel / Local mode below.`;
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'Open Workspaces';
+      b.onclick = () => switchTab('security');
+      actionsEl.appendChild(b);
+    } else if (key === 'hub') {
+      titleEl.textContent = 'mcp-gate Core';
+      bodyEl.textContent = `${document.getElementById('stTools')?.textContent || '0'} tools · ${document.getElementById('stCalls')?.textContent || '0'} calls · ${document.getElementById('stErrors')?.textContent || '0'} errors · ${document.getElementById('stRespBytes')?.textContent || '0 B'}.`;
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'Jobs & Activity';
+      b.onclick = () => switchTab('activity');
+      actionsEl.appendChild(b);
+    } else if (key === 'swarm') {
+      titleEl.textContent = 'Swarm & Workers';
+      bodyEl.textContent = `${document.getElementById('swWorkers')?.textContent || '0'} workers · ${document.getElementById('swPending')?.textContent || '0'} pending · ${document.getElementById('swClaimed')?.textContent || '0'} claimed · ${document.getElementById('swDone')?.textContent || '0'} done.`;
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'Open Swarm Tab';
+      b.onclick = () => switchTab('swarm');
+      actionsEl.appendChild(b);
+    } else if (key === 'security') {
+      titleEl.textContent = 'Security & Tools';
+      bodyEl.textContent = 'Manage folder jail, read-only mode, allowlist commands, and OAuth clients.';
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'Open Security Tab';
+      b.onclick = () => switchTab('security');
+      actionsEl.appendChild(b);
+    }
+    inspector.hidden = false;
+  }
+
+  diagram.querySelectorAll('.ov-node').forEach((btn) => {
+    btn.addEventListener('click', () => showNode(btn.getAttribute('data-ov-node')));
+  });
+  if (closeBtn) closeBtn.addEventListener('click', () => {
+    inspector.hidden = true;
+    diagram.querySelectorAll('.ov-node').forEach((n) => n.classList.remove('selected'));
+  });
+
+  syncLabels();
+  setInterval(syncLabels, 3000);
+})();
