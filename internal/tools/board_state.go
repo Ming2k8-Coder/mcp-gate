@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
 
 type boardTask struct {
@@ -224,4 +223,3 @@ func boardCounts(tasks []boardTask) map[string]int {
 	}
 	return counts
 }
-
