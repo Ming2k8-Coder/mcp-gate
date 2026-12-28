@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "goVersion": "go1.27.5",
+  "goos": "linux",
+  "goarch": "amd64",
+  "iterations": 5,
+  "scenarios": [
+    {
+      "id": "S1_explore_naive",
+      "description": "Multi-file exploration via list_directory + 4x search_files + 4x read_file",
+      "toolCalls": 9,
+      "logicalOps": 9,
+      "callsPer10Ops": 10,
+      "totalReqBytes": 252,
+      "totalRespBytes": 15708,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 77,
+      "p95Us": 4938
+    },
+    {
+      "id": "S1_explore_batched",
+      "description": "Multi-file exploration via batch_search + quick_outline + read_slices",
+      "toolCalls": 3,
+      "logicalOps": 9,
+      "callsPer10Ops": 3.33,
+      "totalReqBytes": 393,
+      "totalRespBytes": 10690,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 241,
+      "p95Us": 5300
+    },
+    {
+      "id": "S2_refactor_naive",
+      "description": "Cross-file 6-hunk refactor via 6x serial edit_file",
+      "toolCalls": 6,
+      "logicalOps": 6,
+      "callsPer10Ops": 10,
+      "totalReqBytes": 560,
+      "totalRespBytes": 112,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 69,
+      "p95Us": 96
+    },
+    {
+      "id": "S2_refactor_batched",
+      "description": "Cross-file 6-hunk refactor via 1x apply_edits with diff",
+      "toolCalls": 1,
+      "logicalOps": 6,
+      "callsPer10Ops": 1.67,
+      "totalReqBytes": 566,
+      "totalRespBytes": 1748,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 257,
+      "p95Us": 287
+    },
+    {
+      "id": "S2_edit_mismatch",
+      "description": "Edit failure and retry baseline (1 failed edit_file + 1 successful retry)",
+      "toolCalls": 2,
+      "logicalOps": 1,
+      "callsPer10Ops": 20,
+      "totalReqBytes": 178,
+      "totalRespBytes": 19,
+      "truncationRate": 0,
+      "errorRate": 0.5,
+      "p50Us": 59,
+      "p95Us": 75
+    },
+    {
+      "id": "S3_large_payload",
+      "description": "Large-file truncation stress across read_file, read_slices, batch_search",
+      "toolCalls": 3,
+      "logicalOps": 3,
+      "callsPer10Ops": 10,
+      "totalReqBytes": 142,
+      "totalRespBytes": 58897,
+      "truncationRate": 0.6667,
+      "errorRate": 0,
+      "p50Us": 350,
+      "p95Us": 3167
+    },
+    {
+      "id": "S4_checks_compact",
+      "description": "Parallel run_checks in compact mode (2 portable Go commands)",
+      "toolCalls": 1,
+      "logicalOps": 2,
+      "callsPer10Ops": 5,
+      "totalReqBytes": 134,
+      "totalRespBytes": 43,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 160266,
+      "p95Us": 204195
+    },
+    {
+      "id": "S4_checks_full",
+      "description": "Parallel run_checks in full mode (2 portable Go commands)",
+      "toolCalls": 1,
+      "logicalOps": 2,
+      "callsPer10Ops": 5,
+      "totalReqBytes": 131,
+      "totalRespBytes": 157,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 151635,
+      "p95Us": 178988
+    }
+  ],
+  "protocol": {
+    "toolsCount": 31,
+    "toolsListBytes": 18993,
+    "sampleCallWireBytes": 710,
+    "sampleCallBodyBytes": 591,
+    "perToolSchemaBytes": [
+      {
+        "name": "git_commit",
+        "bytes": 1937
+      },
+      {
+        "name": "git_split_commit",
+        "bytes": 1584
+      },
+      {
+        "name": "apply_edits",
+        "bytes": 1089
+      },
+      {
+        "name": "batch_search",
+        "bytes": 996
+      },
+      {
+        "name": "git_commit_context",
+        "bytes": 959
+      },
+      {
+        "name": "read_slices",
+        "bytes": 805
+      },
+      {
+        "name": "run_checks",
+        "bytes": 749
+      },
+      {
+        "name": "read_skill",
+        "bytes": 632
+      },
+      {
+        "name": "list_skills",
+        "bytes": 583
+      },
+      {
+        "name": "probe_tools",
+        "bytes": 576
+      },
+      {
+        "name": "execute_command",
+        "bytes": 569
+      },
+      {
+        "name": "write_files",
+        "bytes": 529
+      },
+      {
+        "name": "quick_outline",
+        "bytes": 527
+      },
+      {
+        "name": "read_file",
+        "bytes": 493
+      },
+      {
+        "name": "search_files",
+        "bytes": 488
+      },
+      {
+        "name": "edit_file",
+        "bytes": 478
+      },
+      {
+        "name": "move_file",
+        "bytes": 470
+      },
+      {
+        "name": "write_file",
+        "bytes": 460
+      },
+      {
+        "name": "delete_file",
+        "bytes": 459
+      },
+      {
+        "name": "start_job",
+        "bytes": 442
+      },
+      {
+        "name": "git_diff",
+        "bytes": 417
+      },
+      {
+        "name": "read_files",
+        "bytes": 416
+      },
+      {
+        "name": "get_file_info",
+        "bytes": 413
+      },
+      {
+        "name": "job_status",
+        "bytes": 403
+      },
+      {
+        "name": "stop_job",
+        "bytes": 396
+      },
+      {
+        "name": "list_directory",
+        "bytes": 385
+      },
+      {
+        "name": "git_status",
+        "bytes": 375
+      },
+      {
+        "name": "get_current_project",
+        "bytes": 360
+      },
+      {
+        "name": "list_jobs",
+        "bytes": 324
+      },
+      {
+        "name": "fetch_url",
+        "bytes": 313
+      },
+      {
+        "name": "list_workspaces",
+        "bytes": 290
+      }
+    ]
+  }
+}

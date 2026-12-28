@@ -2,7 +2,7 @@ BINARY := bin/mcp-gate
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet bench bench-baseline clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/mcp-gate
@@ -21,6 +21,12 @@ test:
 
 vet:
 	go vet ./...
+
+bench:
+	go test -bench=. -benchmem ./internal/bench/...
+
+bench-baseline:
+	MCP_GATE_UPDATE_BASELINE=1 go test -count=1 -run TestGenerateBaselineReport ./internal/bench/...
 
 clean:
 	rm -rf bin dist
