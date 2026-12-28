@@ -1130,6 +1130,7 @@
   const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
   const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sessionTokens = new Map();
 
   async function loadLinks() {
     const body = document.getElementById('agentLinksBody');
@@ -1142,18 +1143,35 @@
       const links = Array.isArray(data.links) ? data.links : [];
       if (pill) pill.textContent = links.length + ' links';
       body.innerHTML = links.length
-        ? links.map((l) => `<tr>
-            <td><code>${esc(l.id)}</code></td>
-            <td>${esc(l.role || '-')}</td>
-            <td>${esc((l.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
-            <td><button type="button" data-revoke-id="${esc(l.id)}">Revoke</button></td>
-          </tr>`).join('')
+        ? links.map((l) => {
+            const tok = sessionTokens.get(l.id);
+            const copyBtn = tok ? `<button type="button" data-copy-id="${esc(l.id)}">Copy Token</button>` : '';
+            return `<tr>
+              <td><code>${esc(l.id)}</code></td>
+              <td>${esc(l.role || '-')}</td>
+              <td>${esc((l.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
+              <td><div class="sw-actions">${copyBtn}<button type="button" data-revoke-id="${esc(l.id)}">Revoke</button></div></td>
+            </tr>`;
+          }).join('')
         : '<tr><td colspan="4" class="muted">No scoped links yet.</td></tr>';
+      body.querySelectorAll('button[data-copy-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tok = sessionTokens.get(btn.getAttribute('data-copy-id'));
+          if (!tok) return;
+          try {
+            await navigator.clipboard.writeText(tok);
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = 'Copy Token'; }, 1200);
+          } catch (_) {}
+        });
+      });
       body.querySelectorAll('button[data-revoke-id]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-revoke-id');
+          sessionTokens.delete(id);
           await fetch('/api/agent-links/revoke', {
             method: 'POST', headers,
-            body: JSON.stringify({ id: btn.getAttribute('data-revoke-id') })
+            body: JSON.stringify({ id })
           });
           loadLinks();
         });
@@ -1173,6 +1191,7 @@
       });
       const data = await res.json();
       if (out && data.ok) {
+        sessionTokens.set(data.entry.id, data.token);
         const base = (document.getElementById('mcpUrl')?.value || '').split('?')[0];
         out.style.color = '#16a34a';
         out.textContent = `Token (${data.entry.id}): ${data.token}` + (base.startsWith('http') ? `  |  URL: ${base}?token=${data.token}` : '');
