@@ -95,6 +95,7 @@ func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.searchTools()...)
 	r.tools = append(r.tools, r.outlineTools()...)
 	r.tools = append(r.tools, r.gitTools()...)
+	r.tools = append(r.tools, r.commitTools()...)
 	r.tools = append(r.tools, r.shellTools()...)
 	r.tools = append(r.tools, r.networkTools()...)
 	r.tools = append(r.tools, r.skillTools()...)

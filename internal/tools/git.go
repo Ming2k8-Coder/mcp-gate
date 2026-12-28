@@ -16,6 +16,10 @@ import (
 )
 
 func (r *Registry) runGit(ctx context.Context, gitArgs []string, timeout time.Duration) (int, string, error) {
+	return r.runGitWithInput(ctx, gitArgs, "", timeout)
+}
+
+func (r *Registry) runGitWithInput(ctx context.Context, gitArgs []string, stdin string, timeout time.Duration) (int, string, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return -1, "git not found on PATH", nil
 	}
@@ -35,6 +39,9 @@ func (r *Registry) runGit(ctx context.Context, gitArgs []string, timeout time.Du
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "git", safeArgs...)
 	cmd.Dir = ws.Path
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	if !snap.SkipJail {
 		ceiling := filepath.Dir(ws.Path)
 		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+ceiling)
