@@ -3,12 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"mcp-gate/internal/config"
 )
 
 func newSearchTestRegistry(t *testing.T) (*Registry, string) {
@@ -214,8 +213,8 @@ jobs:
 
 func TestSchemaSizeBudget(t *testing.T) {
 	const (
-		maxFullBytes = 12 * 1024 // 12 KB
-		maxFastBytes = 6 * 1024  // 6 KB
+		maxFullBytes = 14336    // 14 KiB (27 tools after merging upstream gh_pr)
+		maxFastBytes = 6 * 1024 // 6 KB
 	)
 
 	for _, tc := range []struct {

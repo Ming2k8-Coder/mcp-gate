@@ -105,7 +105,8 @@ func renderPNG(size int) []byte {
 func buildICO(entries []struct {
 	size int
 	data []byte
-}) []byte {
+},
+) []byte {
 	var buf bytes.Buffer
 	// ICONDIR header: reserved=0, type=1 (ICO), count=len(entries)
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(0))

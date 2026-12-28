@@ -2,7 +2,7 @@ BINARY := bin/mcp-gate
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint install-hooks bench bench-baseline clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check install-hooks bench bench-baseline clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/mcp-gate
@@ -25,7 +25,13 @@ vet:
 lint:
 	@unfmt=$$(gofmt -l .); if [ -n "$$unfmt" ]; then echo "gofmt needed:"; echo "$$unfmt"; exit 1; fi
 	go vet ./...
-	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run; else echo "golangci-lint not installed; skipped"; fi
+	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...; else echo "golangci-lint not installed; skipped"; fi
+
+fmt:
+	golangci-lint fmt ./...
+
+fmt-check:
+	@diff=$$(golangci-lint fmt --diff ./...); if [ -n "$$diff" ]; then echo "$$diff"; exit 1; fi
 
 install-hooks:
 	git config core.hooksPath .githooks
