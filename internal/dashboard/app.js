@@ -429,15 +429,25 @@
         '</td></tr>'
       ).join('');
 
+      function fmtBytes(n) {
+        if (!n) return '-';
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
       const calls = d.recentCalls || [];
       $('callsBody').innerHTML = calls.length ? calls.slice(0, 30).map((c) =>
         '<tr><td class="muted mono">' + esc(fmtTime(c.ts)) +
         '</td><td class="mono muted">' + esc(c.workspace || '-') +
         '</td><td class="mono">' + esc(c.tool) + '</td><td class="' +
         (c.ok ? 'ok' : 'fail') + '">' + (c.ok ? 'OK' : 'ERR') +
-        '</td><td class="muted">' + esc(fmtDuration(c)) + '</td><td class="muted mono">' +
+        '</td><td class="muted">' + esc(fmtDuration(c)) +
+        '</td><td class="muted mono">' + esc(fmtBytes(c.respBytes)) +
+        (c.truncated ? ' <span class="trunc-badge">TRUNC</span>' : '') +
+        '</td><td class="muted mono">' +
         esc(c.detail || '') + '</td></tr>'
-      ).join('') : '<tr><td colspan="6" class="muted">No tool calls yet.</td></tr>';
+      ).join('') : '<tr><td colspan="7" class="muted">No tool calls yet.</td></tr>';
     } catch (_) {
       $('statusDot').className = 'dot err';
       $('statusText').textContent = 'DISCONNECTED';

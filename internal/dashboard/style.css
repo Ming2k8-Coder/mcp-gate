@@ -305,6 +305,12 @@ th { font-size: 10.5px; text-transform: uppercase; color: var(--muted-foreground
 
 .ok { color: var(--status-positive); font-weight: 600; }
 .fail { color: var(--status-danger); font-weight: 600; }
+.trunc-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 5px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
+  border-radius: 3px; border: 1px solid var(--status-danger);
+  color: var(--status-danger); vertical-align: middle;
+}
 .muted { color: var(--muted-foreground); font-size: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .err-msg { color: var(--status-danger); font-size: 12px; margin-top: 6px; min-height: 16px; }

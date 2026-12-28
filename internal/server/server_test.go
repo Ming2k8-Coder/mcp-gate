@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -470,6 +471,80 @@ func TestPublicIconEndpointsAndMetadata(t *testing.T) {
 	h.ServeHTTP(initRec, initReq)
 	if initRec.Code != http.StatusOK || strings.Contains(initRec.Body.String(), `"icons"`) {
 		t.Fatalf("expected initialize response without serverInfo.icons, got %d: %s", initRec.Code, initRec.Body.String())
+	}
+}
+
+func TestDashboardTelemetryAndRecentCallsUI(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	h := srv.Handler()
+
+	bigFile := filepath.Join(cfg.Snapshot().ProjectRoot, "oversized.txt")
+	if err := osMkdirAndWrite(bigFile, strings.Repeat("0123456789abcdef\n", 3200)); err != nil {
+		t.Fatal(err)
+	}
+
+	callBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"oversized.txt"}}}`
+	callReq := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(callBody))
+	callReq.Host = "127.0.0.1:9494"
+	callRec := httptest.NewRecorder()
+	h.ServeHTTP(callRec, callReq)
+	if callRec.Code != http.StatusOK {
+		t.Fatalf("tools/call status = %d: %s", callRec.Code, callRec.Body.String())
+	}
+
+	dashReq := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
+	dashReq.Host = "127.0.0.1:9494"
+	dashReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	dashRec := httptest.NewRecorder()
+	h.ServeHTTP(dashRec, dashReq)
+	if dashRec.Code != http.StatusOK {
+		t.Fatalf("/api/dashboard status = %d", dashRec.Code)
+	}
+	var payload struct {
+		TotalRespBytes int64 `json:"totalRespBytes"`
+		TotalTruncated int64 `json:"totalTruncated"`
+		ByTool         map[string]struct {
+			Calls          int64 `json:"calls"`
+			TotalRespBytes int64 `json:"totalRespBytes"`
+			Truncated      int64 `json:"truncated"`
+		} `json:"byTool"`
+		RecentCalls []struct {
+			Tool      string `json:"tool"`
+			ReqBytes  int    `json:"reqBytes"`
+			RespBytes int    `json:"respBytes"`
+			Truncated bool   `json:"truncated"`
+		} `json:"recentCalls"`
+	}
+	if err := json.Unmarshal(dashRec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal dashboard JSON: %v", err)
+	}
+	if payload.TotalRespBytes <= 0 || payload.TotalTruncated != 1 {
+		t.Fatalf("unexpected totals: respBytes=%d truncated=%d", payload.TotalRespBytes, payload.TotalTruncated)
+	}
+	rf := payload.ByTool["read_file"]
+	if rf.Calls != 1 || rf.Truncated != 1 || rf.TotalRespBytes <= 0 {
+		t.Fatalf("unexpected byTool[read_file]: %+v", rf)
+	}
+	if len(payload.RecentCalls) != 1 || !payload.RecentCalls[0].Truncated || payload.RecentCalls[0].RespBytes <= 0 || payload.RecentCalls[0].ReqBytes <= 0 {
+		t.Fatalf("unexpected recentCalls: %+v", payload.RecentCalls)
+	}
+
+	// Verify embedded dashboard HTML and JS include Size column and TRUNC badge rendering.
+	htmlReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	htmlReq.Host = "127.0.0.1:9494"
+	htmlRec := httptest.NewRecorder()
+	h.ServeHTTP(htmlRec, htmlReq)
+	if !strings.Contains(htmlRec.Body.String(), "<th>Size</th>") {
+		t.Fatalf("expected <th>Size</th> in dashboard HTML")
+	}
+
+	jsReq := httptest.NewRequest(http.MethodGet, "/dashboard/app.js", nil)
+	jsReq.Host = "127.0.0.1:9494"
+	jsRec := httptest.NewRecorder()
+	h.ServeHTTP(jsRec, jsReq)
+	jsBody := jsRec.Body.String()
+	if !strings.Contains(jsBody, "respBytes") || !strings.Contains(jsBody, "TRUNC") {
+		t.Fatalf("expected respBytes and TRUNC badge rendering in dashboard app.js")
 	}
 }
 
