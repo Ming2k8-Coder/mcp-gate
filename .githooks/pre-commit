@@ -27,5 +27,6 @@ if [ -n "$staged_go" ]; then
   echo "[pre-commit] go build ./cmd/mcp-gate"
   go build -o /dev/null ./cmd/mcp-gate
   echo "[pre-commit] go test -race -count=1 ./..."
+  unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
   go test -race -count=1 ./...
 fi

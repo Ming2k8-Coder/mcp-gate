@@ -222,6 +222,26 @@ func (r *Registry) workerPoolTools() []ToolDef {
 						result = string(out)
 						return nil
 
+					case "usage":
+						stats := r.Stats()
+						var workers []workerSlot
+						for _, w := range st.Workers {
+							if wid == "" || w.ID == wid {
+								workers = append(workers, w)
+							}
+						}
+						out, _ := json.MarshalIndent(map[string]any{
+							"workspace":      ws.Name,
+							"totalCalls":     stats.TotalCalls,
+							"totalErrors":    stats.TotalErrors,
+							"totalRespBytes": stats.TotalResponseBytes,
+							"totalTruncated": stats.TotalTruncated,
+							"byTool":         stats.ByTool,
+							"workers":        workers,
+						}, "", "  ")
+						result = string(out)
+						return nil
+
 					case "pick":
 						roleFilter := strings.ToLower(strings.TrimSpace(a.Role))
 						var candidates []int
