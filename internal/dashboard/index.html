@@ -361,36 +361,13 @@
 
       <div class="card">
         <h3>
-          <span>Live Flow Diagram</span>
+          <span>Worker Pool</span>
           <span class="card-head-actions">
             <button id="swarmRefreshBtn" type="button">Refresh</button>
             <button id="swarmReapBtn" type="button">Reap Stale</button>
+            <span class="pill" id="swPoolPill">0 workers</span>
           </span>
         </h3>
-        <div class="swarm-graph" id="swarmGraph" aria-label="Live orchestra topology diagram">
-          <div class="swarm-node swarm-hub" id="orchHub">
-            <div class="swarm-node-title">mcp-gate</div>
-            <div class="swarm-node-sub" id="swHubSub">0 tools</div>
-          </div>
-          <div class="orch-link" id="orchLink1" aria-hidden="true">
-            <span class="orch-line"></span>
-            <span class="orch-packet" id="orchPacket1"></span>
-          </div>
-          <div class="swarm-col" id="swWorkerNodes">
-            <div class="swarm-node muted">Waiting for agents to join</div>
-          </div>
-          <div class="orch-link" id="orchLink2" aria-hidden="true">
-            <span class="orch-line"></span>
-            <span class="orch-packet" id="orchPacket2"></span>
-          </div>
-          <div class="swarm-col" id="swTaskNodes">
-            <div class="swarm-node muted">Queue empty</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3><span>Worker Pool</span><span class="pill" id="swPoolPill">0 workers</span></h3>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Worker</th><th>Role</th><th>Status</th><th>Task</th><th>Calls / Err</th><th>Actions</th></tr></thead>
