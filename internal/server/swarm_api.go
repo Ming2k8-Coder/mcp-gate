@@ -6,8 +6,8 @@ import (
 )
 
 func (s *Server) handleSwarmGet(w http.ResponseWriter, r *http.Request) {
-	boardRaw, _ := s.tools.Call(r.Context(), "board", json.RawMessage(`{"action":"status"}`))
-	poolRaw, _ := s.tools.Call(r.Context(), "worker_pool", json.RawMessage(`{"action":"usage"}`))
+	boardRaw, _ := s.tools.CallInternal(r.Context(), "board", json.RawMessage(`{"action":"status"}`))
+	poolRaw, _ := s.tools.CallInternal(r.Context(), "worker_pool", json.RawMessage(`{"action":"usage"}`))
 
 	var boardData, poolData any
 	if boardRaw != "" {

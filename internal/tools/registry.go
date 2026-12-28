@@ -425,6 +425,16 @@ func (r *Registry) Names() []string {
 	return out
 }
 
+// CallInternal executes a registered tool without recording stats or telemetry.
+// Used for internal dashboard polling so UI refreshes do not pollute Recent Tool Calls.
+func (r *Registry) CallInternal(ctx context.Context, name string, rawArgs json.RawMessage) (string, error) {
+	t, ok := r.byKey[name]
+	if !ok {
+		return "", fmt.Errorf("unknown tool: %s", name)
+	}
+	return t.Run(ctx, rawArgs)
+}
+
 func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessage) (string, error) {
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage(`{}`)
