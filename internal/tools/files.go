@@ -294,7 +294,8 @@ func (r *Registry) fileTools() []ToolDef {
 				},
 				"required": []string{"path", "content"},
 			},
-			Write: true,
+			Write:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Path    string `json:"path"`
@@ -336,7 +337,8 @@ func (r *Registry) fileTools() []ToolDef {
 				},
 				"required": []string{"files"},
 			},
-			Write: true,
+			Write:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Files []struct {
@@ -450,8 +452,9 @@ func (r *Registry) fileTools() []ToolDef {
 				},
 				"required": []string{"edits"},
 			},
-			Write: true,
-			Run:   r.runApplyEdits,
+			Write:       true,
+			Destructive: true,
+			Run:         r.runApplyEdits,
 		},
 		{
 			Name:        "delete_file",
@@ -464,7 +467,8 @@ func (r *Registry) fileTools() []ToolDef {
 				},
 				"required": []string{"path"},
 			},
-			Write: true,
+			Write:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Path      string `json:"path"`
@@ -513,7 +517,8 @@ func (r *Registry) fileTools() []ToolDef {
 				},
 				"required": []string{"from", "to"},
 			},
-			Write: true,
+			Write:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					From      string `json:"from"`

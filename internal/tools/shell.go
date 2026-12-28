@@ -310,7 +310,8 @@ func (r *Registry) shellTools() []ToolDef {
 				},
 				"required": []string{"command"},
 			},
-			Shell: true,
+			Shell:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Command   string `json:"command"`
@@ -354,7 +355,8 @@ func (r *Registry) shellTools() []ToolDef {
 				},
 				"required": []string{"commands"},
 			},
-			Shell: true,
+			Shell:       true,
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Commands []struct {
@@ -500,6 +502,7 @@ func (r *Registry) shellTools() []ToolDef {
 				},
 				"required": []string{"id"},
 			},
+			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					ID string `json:"id"`

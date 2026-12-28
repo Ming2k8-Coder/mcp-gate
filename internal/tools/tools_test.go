@@ -366,3 +366,33 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 		t.Fatal("expected traversal outside skill dir to fail even when SkipJail is true")
 	}
 }
+
+func TestToolAnnotationsDestructiveFlag(t *testing.T) {
+	reg, _, _ := newTestRegistry(t)
+	byName := make(map[string]map[string]any)
+	for _, tm := range reg.List() {
+		byName[tm.Name] = tm.Annotations
+	}
+	check := func(name string, wantRO, wantDest bool) {
+		t.Helper()
+		ann, ok := byName[name]
+		if !ok {
+			t.Fatalf("missing tool %q", name)
+		}
+		if ann["readOnlyHint"] != wantRO || ann["destructiveHint"] != wantDest {
+			t.Fatalf("%s: got readOnlyHint=%v destructiveHint=%v, want %v/%v", name, ann["readOnlyHint"], ann["destructiveHint"], wantRO, wantDest)
+		}
+	}
+	check("read_file", true, false)
+	check("list_skills", true, false)
+	check("edit_file", false, false)
+	check("start_job", false, false)
+	check("write_file", false, true)
+	check("write_files", false, true)
+	check("apply_edits", false, true)
+	check("delete_file", false, true)
+	check("move_file", false, true)
+	check("execute_command", false, true)
+	check("run_checks", false, true)
+	check("stop_job", false, true)
+}

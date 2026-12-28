@@ -39,6 +39,7 @@ type ToolDef struct {
 	Description string
 	InputSchema map[string]any
 	ReadOnly    bool
+	Destructive bool
 	Write       bool
 	Shell       bool
 	OpenWorld   bool
@@ -139,7 +140,7 @@ func (r *Registry) List() []ToolMeta {
 			InputSchema: schema,
 			Annotations: map[string]any{
 				"readOnlyHint":    t.ReadOnly,
-				"destructiveHint": !t.ReadOnly,
+				"destructiveHint": !t.ReadOnly && t.Destructive,
 				"openWorldHint":   t.OpenWorld,
 			},
 		})
@@ -465,6 +466,7 @@ func (r *Registry) miscTools() []ToolDef {
 				"required": []string{"path"},
 			},
 			Write:       false,
+			Destructive: true,
 			NoWorkspace: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
