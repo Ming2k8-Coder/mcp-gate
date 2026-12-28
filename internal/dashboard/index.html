@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mcp-gate</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0f1115;
+    --card: #161a22;
+    --card-alt: #1d222d;
+    --border: #2a3140;
+    --text: #eef1f7;
+    --muted: #93a0b8;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --input: #0c0e13;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6fa;
+      --card: #ffffff;
+      --card-alt: #f0f3f8;
+      --border: #dce2ec;
+      --text: #111827;
+      --muted: #5b667a;
+      --input: #f8fafc;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 24px 16px 48px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: var(--card); color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .dot.err { background: var(--err); }
+  .banner {
+    display: none; margin-bottom: 14px; padding: 12px 14px;
+    border-radius: var(--radius); border: 1px solid var(--err);
+    background: rgba(239,68,68,.12); font-size: 13px;
+  }
+  .banner.warn { border-color: var(--warn); background: rgba(245,158,11,.12); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .full { grid-column: 1 / -1; }
+  @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } .full { grid-column: auto; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+  }
+  .card h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .09em;
+    color: var(--muted); margin-bottom: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .row { display: flex; gap: 8px; align-items: center; }
+  input[type=text], input[type=password], textarea {
+    width: 100%; min-width: 0; padding: 9px 11px;
+    background: var(--input); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  }
+  textarea { resize: vertical; min-height: 68px; }
+  button {
+    padding: 8px 13px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card-alt);
+    color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { border-color: var(--err); color: var(--err); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; background: transparent; padding: 6px 12px; font-size: 12px; }
+  .seg button.active { background: var(--accent); color: #fff; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 0; border-bottom: 1px solid var(--border); gap: 12px;
+  }
+  .toggle-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .t-title { font-size: 13px; font-weight: 600; }
+  .t-desc { font-size: 11.5px; color: var(--muted); }
+  .switch { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; cursor: pointer;
+    background: var(--border); border-radius: 22px; transition: .15s;
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 16px; height: 16px;
+    left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .15s;
+  }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch.danger input:checked + .slider { background: var(--err); }
+  .switch input:checked + .slider::before { transform: translateX(20px); }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; text-align: center; }
+  @media (max-width: 600px) { .stats { grid-template-columns: repeat(3, 1fr); } }
+  .stat-val { font-size: 20px; font-weight: 700; }
+  .stat-lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+  .recents { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+  .recent-btn {
+    text-align: left; font-family: ui-monospace, monospace; font-size: 11.5px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .recent-btn.active { border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); }
+  .ok { color: var(--ok); font-weight: 600; }
+  .fail { color: var(--err); font-weight: 600; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .err-msg { color: var(--err); font-size: 12px; margin-top: 6px; min-height: 16px; }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .links a {
+    font-size: 12px; color: var(--text); text-decoration: none;
+    border: 1px solid var(--border); padding: 5px 10px; border-radius: 7px;
+    background: var(--card-alt);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>mcp-gate</h1>
+      <span class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Loading...</span></span>
+    </div>
+    <span class="pill" id="uptimePill">Uptime: --</span>
+  </header>
+
+  <div class="banner" id="jailBanner">
+    <strong>CRITICAL:</strong> Folder jail is disabled (<code>--dangerously-skip-jail</code>). Connected AI clients can access the entire filesystem.
+  </div>
+  <div class="banner warn" id="rawBanner">
+    <strong>WARNING:</strong> Raw Shell (<code>/bin/sh -c</code>) is enabled. Allowlist restrictions are bypassed; any prompt injection can run arbitrary commands on this machine.
+  </div>
+
+  <div class="grid">
+    <div class="card full">
+      <h2>
+        <span>MCP Endpoint &amp; Tunnel</span>
+        <div class="seg">
+          <button id="tunCF" onclick="setTunnel('cloudflare')">Cloudflare</button>
+          <button id="tunTS" onclick="setTunnel('funnel')">Tailscale Funnel</button>
+          <button id="tunNone" onclick="setTunnel('none')">Local only</button>
+        </div>
+      </h2>
+      <div class="row">
+        <input type="text" id="mcpUrl" readonly value="(initializing tunnel...)">
+        <button onclick="toggleReveal()" id="revealBtn">Show</button>
+        <button class="primary" onclick="copyLink()">Copy Link</button>
+      </div>
+      <div class="err-msg" id="tunErr"></div>
+      <div class="links">
+        <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener">Gemini Connectors</a>
+        <a href="https://claude.ai/plugins" target="_blank" rel="noopener">Claude Connectors</a>
+        <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">ChatGPT Connectors</a>
+        <span class="muted" style="align-self:center;">OAuth clients must enter the Master Token at <code>/oauth/authorize</code> (no auto-approve).</span>
+      </div>
+    </div>
+
+    <div class="card full">
+      <div class="stats">
+        <div><div class="stat-val" id="stTools">0</div><div class="stat-lbl">Tools</div></div>
+        <div><div class="stat-val" id="stCalls">0</div><div class="stat-lbl">Calls</div></div>
+        <div><div class="stat-val" id="stErrors">0</div><div class="stat-lbl">Errors</div></div>
+        <div><div class="stat-val" id="stSessions">0</div><div class="stat-lbl">SSE Sessions</div></div>
+        <div><div class="stat-val" id="stClients">0</div><div class="stat-lbl">OAuth Clients</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>Project Workspace</span></h2>
+      <div class="row">
+        <input type="text" id="projectPath" placeholder="/path/to/project" onkeydown="if(event.key==='Enter') setProject()">
+        <button onclick="setProject()">Switch</button>
+      </div>
+      <div class="err-msg" id="projMsg"></div>
+      <div class="recents" id="recents"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>Security &amp; Shell Policy</span></h2>
+      <div class="toggle-row">
+        <div>
+          <div class="t-title">Read-Only Mode</div>
+          <div class="t-desc">Blocks all file writes and edits.</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="togRO" onchange="saveSetting('readOnly', this.checked)"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="t-title">Enable Shell Tools</div>
+          <div class="t-desc">Allows execute_command, run_checks, start_job (allowlist mode by default, no /bin/sh -c).</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="togShell" onchange="saveSetting('shellEnabled', this.checked)"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="t-title">Allow Raw Shell (/bin/sh -c)</div>
+          <div class="t-desc">Bypasses allowlist &amp; enables pipelines/redirection. Interpreters in allowlist can also execute code.</div>
+        </div>
+        <label class="switch danger"><input type="checkbox" id="togRaw" onchange="confirmToggle('togRaw','allowRawShell',this.checked,'Enable Raw Shell (/bin/sh -c)? Any command can run on this machine.')"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="t-title" style="color:var(--err);">Disable Folder Jail</div>
+          <div class="t-desc">Allows access outside the project directory.</div>
+        </div>
+        <label class="switch danger"><input type="checkbox" id="togJail" onchange="confirmToggle('togJail','skipJail',this.checked,'Disable Folder Jail? AI clients will access your entire filesystem.')"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="card full">
+      <h2>
+        <span>Command Allowlist (comma or newline separated base names)</span>
+        <button onclick="saveAllowlist()">Save Allowlist</button>
+      </h2>
+      <textarea id="allowlist" placeholder="go, git, rg, fd, node, npm, python3"></textarea>
+      <div class="muted" style="margin-top:6px;">Tip: <code>probe_tools</code> always works safely even when shell is disabled. Note that interpreters (<code>python3</code>, <code>node</code>) and build tools (<code>go</code>, <code>make</code>, <code>cargo</code>) execute code in the repo.</div>
+    </div>
+
+    <div class="card full" id="oauthCard">
+      <h2><span>OAuth Clients &amp; Pending Requests</span></h2>
+      <div id="oauthPending" style="margin-bottom:10px;"></div>
+      <table>
+        <thead><tr><th>Client ID</th><th>Name</th><th>Method</th><th>Active Tokens</th><th>Action</th></tr></thead>
+        <tbody id="oauthBody"><tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card full" id="jobsCard" style="display:none;">
+      <h2><span>Background Jobs</span></h2>
+      <table>
+        <thead><tr><th>ID</th><th>Command</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="jobsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card full">
+      <h2><span>Recent Tool Calls</span></h2>
+      <table>
+        <thead><tr><th>Time</th><th>Tool</th><th>Status</th><th>Duration</th><th>Detail</th></tr></thead>
+        <tbody id="callsBody"><tr><td colspan="5" class="muted">No tool calls yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const ADMIN = '__MCP_GATE_ADMIN__';
+let reveal = false;
+let realMcpUrl = '';
+
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function hdrs(json){ return json ? {'Content-Type':'application/json','X-MCP-Gate-Admin':ADMIN} : {'X-MCP-Gate-Admin':ADMIN}; }
+
+function renderUrl(){
+  const el = document.getElementById('mcpUrl');
+  if (!realMcpUrl) { el.value = '(waiting for tunnel URL...)'; return; }
+  el.value = reveal ? realMcpUrl : realMcpUrl.replace(/(\/mcp\/)[^/?#]+/, '$1••••••••••••');
+}
+function toggleReveal(){ reveal = !reveal; document.getElementById('revealBtn').textContent = reveal ? 'Hide' : 'Show'; renderUrl(); }
+function copyLink(){
+  if (!realMcpUrl) return;
+  navigator.clipboard.writeText(realMcpUrl);
+}
+function fmtUptime(s){
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s/60) + 'm ' + (s%60) + 's';
+  return Math.floor(s/3600) + 'h ' + Math.floor((s%3600)/60) + 'm';
+}
+
+async function setTunnel(mode){
+  realMcpUrl = '';
+  renderUrl();
+  await fetch('/api/set-tunnel', { method:'POST', headers:hdrs(true), body:JSON.stringify({ mode }) });
+  tick();
+}
+async function setProject(override){
+  const p = override || document.getElementById('projectPath').value.trim();
+  if (!p) return;
+  const r = await fetch('/api/set-project', { method:'POST', headers:hdrs(true), body:JSON.stringify({ path: p }) });
+  const d = await r.json();
+  document.getElementById('projMsg').textContent = d.success ? '' : (d.error || 'Failed');
+  tick();
+}
+async function saveSetting(key, val){
+  const body = {}; body[key] = val;
+  await fetch('/api/settings', { method:'POST', headers:hdrs(true), body:JSON.stringify(body) });
+  tick();
+}
+async function confirmToggle(elId, key, val, msg){
+  if (val && !confirm(msg)) { document.getElementById(elId).checked = false; return; }
+  await saveSetting(key, val);
+}
+async function saveAllowlist(){
+  const raw = document.getElementById('allowlist').value;
+  const list = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+  await fetch('/api/settings', { method:'POST', headers:hdrs(true), body:JSON.stringify({ allowedCommands: list }) });
+  tick();
+}
+async function stopJob(id){
+  await fetch('/api/stop-job', { method:'POST', headers:hdrs(true), body:JSON.stringify({ id }) });
+  tick();
+}
+async function revokeClient(id){
+  await fetch('/api/oauth/revoke', { method:'POST', headers:hdrs(true), body:JSON.stringify({ clientId: id }) });
+  tick();
+}
+async function handlePending(reqId, approve){
+  await fetch('/api/oauth/decide', { method:'POST', headers:hdrs(true), body:JSON.stringify({ requestId: reqId, approve }) });
+  tick();
+}
+
+async function tick(){
+  try {
+    const r = await fetch('/api/dashboard', { headers:hdrs(false) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+
+    document.getElementById('statusDot').className = 'dot';
+    document.getElementById('statusText').textContent = 'ONLINE v' + d.version + (d.readOnly ? ' · RO' : '') + (d.shellEnabled ? (d.allowRawShell ? ' · RAW SHELL' : ' · SHELL ALLOWLIST') : ' · SHELL OFF');
+    document.getElementById('uptimePill').textContent = 'Uptime: ' + fmtUptime(d.uptimeSec);
+
+    document.getElementById('jailBanner').style.display = d.skipJail ? 'block' : 'none';
+    document.getElementById('rawBanner').style.display = (d.shellEnabled && d.allowRawShell) ? 'block' : 'none';
+
+    realMcpUrl = d.mcpUrl || d.localMcpUrl || '';
+    renderUrl();
+    document.getElementById('tunErr').textContent = d.tunnelError || '';
+    document.getElementById('tunCF').classList.toggle('active', d.tunnelMode === 'cloudflare');
+    document.getElementById('tunTS').classList.toggle('active', d.tunnelMode === 'funnel');
+    document.getElementById('tunNone').classList.toggle('active', d.tunnelMode === 'none');
+
+    document.getElementById('stTools').textContent = d.toolsCount;
+    document.getElementById('stCalls').textContent = d.totalCalls;
+    document.getElementById('stErrors').textContent = d.totalErrors;
+    document.getElementById('stSessions').textContent = d.sseSessions;
+    document.getElementById('stClients').textContent = (d.oauthClients || []).length;
+
+    document.getElementById('togRO').checked = d.readOnly;
+    document.getElementById('togShell').checked = d.shellEnabled;
+    document.getElementById('togRaw').checked = d.allowRawShell;
+    document.getElementById('togJail').checked = d.skipJail;
+
+    const pp = document.getElementById('projectPath');
+    if (document.activeElement !== pp) pp.value = d.project;
+    const al = document.getElementById('allowlist');
+    if (document.activeElement !== al) al.value = (d.allowedCommands || []).join(', ');
+
+    document.getElementById('recents').innerHTML = (d.recentProjects || []).slice(0, 6).map(p =>
+      '<button class="recent-btn' + (p === d.project ? ' active' : '') + '" onclick="setProject(' + JSON.stringify(p).replace(/"/g,'&quot;') + ')"><span>' + esc(p) + '</span>' + (p === d.project ? '<span>ACTIVE</span>' : '') + '</button>'
+    ).join('');
+
+    const pend = d.oauthPending || [];
+    document.getElementById('oauthPending').innerHTML = pend.length ? pend.map(p =>
+      '<div class="row" style="margin-bottom:6px;"><span class="mono">' + esc(p.ClientName || p.ClientID) + ' → ' + esc(p.RedirectURI) + '</span></div>'
+    ).join('') : '';
+
+    const clients = d.oauthClients || [];
+    document.getElementById('oauthBody').innerHTML = clients.length ? clients.map(c =>
+      '<tr><td class="mono">' + esc(c.clientId) + '</td><td>' + esc(c.clientName || '-') + '</td><td>' + esc(c.authMethod) + '</td><td>' + c.tokens + '</td><td><button class="danger" onclick="revokeClient(\'' + esc(c.clientId) + '\')">Revoke</button></td></tr>'
+    ).join('') : '<tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr>';
+
+    const jobs = d.jobs || [];
+    document.getElementById('jobsCard').style.display = jobs.length ? 'block' : 'none';
+    document.getElementById('jobsBody').innerHTML = jobs.map(j =>
+      '<tr><td class="mono">' + esc(j.id) + '</td><td class="mono">' + esc(j.command) + '</td><td>' + esc(j.status) + '</td><td>' +
+      (j.status === 'running' ? '<button class="danger" onclick="stopJob(\'' + esc(j.id) + '\')">Stop</button>' : '') + '</td></tr>'
+    ).join('');
+
+    const calls = d.recentCalls || [];
+    document.getElementById('callsBody').innerHTML = calls.length ? calls.slice(0, 30).map(c =>
+      '<tr><td class="muted mono">' + esc((c.ts || '').slice(11,19)) + '</td><td class="mono">' + esc(c.tool) + '</td><td class="' + (c.ok ? 'ok' : 'fail') + '">' + (c.ok ? 'OK' : 'ERR') + '</td><td class="muted">' + c.ms + 'ms</td><td class="muted mono">' + esc(c.detail || '') + '</td></tr>'
+    ).join('') : '<tr><td colspan="5" class="muted">No tool calls yet.</td></tr>';
+  } catch (e) {
+    document.getElementById('statusDot').className = 'dot err';
+    document.getElementById('statusText').textContent = 'DISCONNECTED';
+  }
+}
+
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>

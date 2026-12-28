@@ -1,0 +1,583 @@
+package tools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"mcp-gate/internal/security"
+)
+
+type CmdResult struct {
+	ExitCode int
+	Output   string
+	TimedOut bool
+	MS       int64
+}
+
+type Job struct {
+	ID        string    `json:"id"`
+	Command   string    `json:"command"`
+	PID       int       `json:"pid"`
+	StartedAt string    `json:"startedAt"`
+	mu        sync.Mutex
+	Status    string    `json:"status"`
+	ExitCode  *int      `json:"exitCode"`
+	Log       string    `json:"-"`
+	cmd       *exec.Cmd
+}
+
+type JobSummary struct {
+	ID        string `json:"id"`
+	Command   string `json:"command"`
+	Status    string `json:"status"`
+	StartedAt string `json:"startedAt"`
+	ExitCode  *int   `json:"exitCode,omitempty"`
+}
+
+func (j *Job) appendLog(chunk string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.Log += chunk
+	if len(j.Log) > 200_000 {
+		j.Log = j.Log[len(j.Log)-200_000:]
+	}
+}
+
+func (j *Job) Stop() {
+	j.mu.Lock()
+	cmd := j.cmd
+	if j.Status == "running" {
+		j.Status = "stopped"
+	}
+	j.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		killProcessGroup(cmd)
+	}
+}
+
+func (j *Job) Info() (string, string, *int, string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	tail := j.Log
+	if len(tail) > 4000 {
+		tail = tail[len(tail)-4000:]
+	}
+	return j.Status, j.StartedAt, j.ExitCode, tail
+}
+
+type syncWriter struct {
+	fn func(string)
+}
+
+func (w syncWriter) Write(p []byte) (int, error) {
+	w.fn(string(p))
+	return len(p), nil
+}
+
+func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd, string, error) {
+	snap := r.cfg.Snapshot()
+	if !snap.ShellEnabled {
+		return nil, "", errors.New("shell is disabled (default). Enable it in the mcp-gate dashboard")
+	}
+	if snap.AllowRawShell {
+		var cmd *exec.Cmd
+		if runtime.GOOS == "windows" {
+			cmd = exec.CommandContext(ctx, "cmd.exe", "/d", "/s", "/c", command)
+		} else {
+			cmd = exec.CommandContext(ctx, "/bin/sh", "-c", command)
+		}
+		cmd.Dir = snap.ProjectRoot
+		setProcessGroup(cmd)
+		return cmd, "raw-shell", nil
+	}
+	argv, err := security.ParseArgv(command)
+	if err != nil {
+		return nil, "", err
+	}
+	prog, args, err := security.ValidateAllowlistCommand(argv, snap.AllowedCommands, !snap.SkipJail)
+	if err != nil {
+		return nil, "", err
+	}
+	resolved, err := exec.LookPath(prog)
+	if err != nil {
+		return nil, "", fmt.Errorf("executable %q not found on PATH", prog)
+	}
+	cmd := exec.CommandContext(ctx, resolved, args...)
+	cmd.Dir = snap.ProjectRoot
+	if prog == "git" && !snap.SkipJail {
+		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+parentDir(snap.ProjectRoot))
+	}
+	setProcessGroup(cmd)
+	return cmd, "allowlist:" + prog, nil
+}
+
+func (r *Registry) execSingleCommand(ctx context.Context, command string, timeoutMS int) (CmdResult, error) {
+	if timeoutMS <= 0 {
+		timeoutMS = 120_000
+	}
+	if timeoutMS > 600_000 {
+		timeoutMS = 600_000
+	}
+	cctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
+	defer cancel()
+
+	cmd, _, err := r.buildCommand(cctx, command)
+	if err != nil {
+		return CmdResult{}, err
+	}
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+
+	t0 := time.Now()
+	err = cmd.Start()
+	if err != nil {
+		return CmdResult{ExitCode: -1, Output: err.Error(), MS: time.Since(t0).Milliseconds()}, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	timedOut := false
+	var waitErr error
+	select {
+	case waitErr = <-done:
+	case <-cctx.Done():
+		timedOut = true
+		killProcessGroup(cmd)
+		waitErr = <-done
+	}
+	out := strings.TrimSpace(buf.String())
+	if len(out) > 300_000 {
+		out = out[len(out)-300_000:]
+	}
+	if timedOut {
+		out += "\n[timed out]"
+	}
+	code := 0
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if errors.As(waitErr, &exitErr) {
+			code = exitErr.ExitCode()
+		} else {
+			code = -1
+		}
+	}
+	return CmdResult{ExitCode: code, Output: out, TimedOut: timedOut, MS: time.Since(t0).Milliseconds()}, nil
+}
+
+func (r *Registry) startJob(command string) (*Job, error) {
+	cmd, _, err := r.buildCommand(context.Background(), command)
+	if err != nil {
+		return nil, err
+	}
+	r.jobsMu.Lock()
+	r.jobSeq++
+	id := fmt.Sprintf("job-%d", r.jobSeq)
+	r.jobsMu.Unlock()
+
+	job := &Job{
+		ID:        id,
+		Command:   command,
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		Status:    "running",
+		cmd:       cmd,
+	}
+	w := syncWriter{fn: job.appendLog}
+	cmd.Stdout = w
+	cmd.Stderr = w
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	job.PID = cmd.Process.Pid
+	r.jobsMu.Lock()
+	r.jobs[id] = job
+	r.jobsMu.Unlock()
+
+	go func() {
+		err := cmd.Wait()
+		code := 0
+		if err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				code = exitErr.ExitCode()
+			} else {
+				code = -1
+			}
+		}
+		job.mu.Lock()
+		if job.Status == "running" {
+			job.Status = "exited"
+		}
+		job.ExitCode = &code
+		job.mu.Unlock()
+	}()
+	return job, nil
+}
+
+func (r *Registry) ListJobs() []JobSummary {
+	r.jobsMu.Lock()
+	defer r.jobsMu.Unlock()
+	out := make([]JobSummary, 0, len(r.jobs))
+	for _, j := range r.jobs {
+		st, started, code, _ := j.Info()
+		out = append(out, JobSummary{
+			ID:        j.ID,
+			Command:   j.Command,
+			Status:    st,
+			StartedAt: started,
+			ExitCode:  code,
+		})
+	}
+	return out
+}
+
+func (r *Registry) StopJobByID(id string) bool {
+	r.jobsMu.Lock()
+	j, ok := r.jobs[id]
+	r.jobsMu.Unlock()
+	if !ok {
+		return false
+	}
+	j.Stop()
+	return true
+}
+
+func parentDir(p string) string {
+	idx := strings.LastIndexAny(p, `/\`)
+	if idx <= 0 {
+		return p
+	}
+	return p[:idx]
+}
+
+var defaultProbeBinaries = []string{
+	"go", "node", "npm", "npx", "pnpm", "bun",
+	"rustc", "cargo", "python3", "pip3", "pytest",
+	"git", "rg", "fd", "make", "docker", "podman",
+	"cloudflared", "tailscale",
+}
+
+func (r *Registry) shellTools() []ToolDef {
+	return []ToolDef{
+		{
+			Name:        "execute_command",
+			Description: "Run a command inside the project folder. Requires Enable Shell in the dashboard. Runs directly via executable allowlist (no /bin/sh -c) unless Raw Shell is explicitly enabled.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"command":    map[string]any{"type": "string"},
+					"timeout_ms": map[string]any{"type": "integer"},
+				},
+				"required": []string{"command"},
+			},
+			Shell: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Command   string `json:"command"`
+					TimeoutMS int    `json:"timeout_ms"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				res, err := r.execSingleCommand(ctx, a.Command, a.TimeoutMS)
+				if err != nil {
+					return "", err
+				}
+				out := res.Output
+				if out == "" {
+					out = "(no output)"
+				}
+				return truncateBytes(fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), 32000), nil
+			},
+		},
+		{
+			Name:        "run_checks",
+			Description: "Run multiple independent non-interactive commands in parallel with compact output (agy-fast style). Requires Enable Shell.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"commands": map[string]any{
+						"type": "array",
+						"items": map[string]any{
+							"type": "object",
+							"properties": map[string]any{
+								"name":       map[string]any{"type": "string"},
+								"command":    map[string]any{"type": "string"},
+								"timeoutSec": map[string]any{"type": "integer"},
+							},
+							"required": []string{"command"},
+						},
+					},
+					"outputMode":  map[string]any{"type": "string", "enum": []string{"compact", "full"}},
+					"concurrency": map[string]any{"type": "integer"},
+					"maxChars":    map[string]any{"type": "integer"},
+				},
+				"required": []string{"commands"},
+			},
+			Shell: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Commands []struct {
+						Name       string `json:"name"`
+						Command    string `json:"command"`
+						TimeoutSec int    `json:"timeoutSec"`
+					} `json:"commands"`
+					OutputMode  string `json:"outputMode"`
+					Concurrency int    `json:"concurrency"`
+					MaxChars    int    `json:"maxChars"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				if len(a.Commands) == 0 {
+					return "(no commands)", nil
+				}
+				if len(a.Commands) > 12 {
+					a.Commands = a.Commands[:12]
+				}
+				conc := a.Concurrency
+				if conc <= 0 {
+					conc = 4
+				}
+				if conc > 8 {
+					conc = 8
+				}
+				budget := a.MaxChars
+				if budget <= 0 {
+					budget = 8000
+				}
+				results := make([]string, len(a.Commands))
+				var wg sync.WaitGroup
+				sem := make(chan struct{}, conc)
+				for i, c := range a.Commands {
+					wg.Add(1)
+					go func(idx int, name, command string, tsec int) {
+						defer wg.Done()
+						sem <- struct{}{}
+						defer func() { <-sem }()
+						if name == "" {
+							name = command
+						}
+						timeoutMS := 60_000
+						if tsec > 0 {
+							timeoutMS = tsec * 1000
+						}
+						res, err := r.execSingleCommand(ctx, command, timeoutMS)
+						if err != nil {
+							results[idx] = fmt.Sprintf("FAIL %s: %v", name, err)
+							return
+						}
+						if res.ExitCode == 0 && a.OutputMode != "full" {
+							results[idx] = fmt.Sprintf("PASS %s (%dms)", name, res.MS)
+							return
+						}
+						label := "PASS"
+						if res.ExitCode != 0 {
+							label = fmt.Sprintf("FAIL (exit %d)", res.ExitCode)
+						}
+						body := res.Output
+						if body == "" {
+							body = "(no output)"
+						}
+						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, truncateBytes(body, 2500))
+					}(i, c.Name, c.Command, c.TimeoutSec)
+				}
+				wg.Wait()
+				return truncateBytes(strings.Join(results, "\n\n"), budget), nil
+			},
+		},
+		{
+			Name:        "start_job",
+			Description: "Start a long-running background command (dev server, watcher). Requires Enable Shell.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"command": map[string]any{"type": "string"},
+				},
+				"required": []string{"command"},
+			},
+			Shell: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Command string `json:"command"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				job, err := r.startJob(a.Command)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("Started %s (pid %d): %s", job.ID, job.PID, job.Command), nil
+			},
+		},
+		{
+			Name:        "job_status",
+			Description: "Check status and recent output tail of a background job.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id": map[string]any{"type": "string"},
+				},
+				"required": []string{"id"},
+			},
+			ReadOnly: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					ID string `json:"id"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				r.jobsMu.Lock()
+				j, ok := r.jobs[a.ID]
+				r.jobsMu.Unlock()
+				if !ok {
+					return "", fmt.Errorf("unknown job: %s", a.ID)
+				}
+				st, started, code, tail := j.Info()
+				extra := ""
+				if code != nil {
+					extra = fmt.Sprintf(" (exit %d)", *code)
+				}
+				if tail == "" {
+					tail = "(no output yet)"
+				}
+				return fmt.Sprintf("%s: %s%s\nCommand: %s\nStarted: %s\n\n%s", j.ID, st, extra, j.Command, started, tail), nil
+			},
+		},
+		{
+			Name:        "stop_job",
+			Description: "Stop a background job and its entire process group.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id": map[string]any{"type": "string"},
+				},
+				"required": []string{"id"},
+			},
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					ID string `json:"id"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				if !r.StopJobByID(a.ID) {
+					return "", fmt.Errorf("unknown job: %s", a.ID)
+				}
+				return "Stopped " + a.ID, nil
+			},
+		},
+		{
+			Name:        "list_jobs",
+			Description: "List background jobs.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			ReadOnly:    true,
+			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
+				list := r.ListJobs()
+				if len(list) == 0 {
+					return "No jobs.", nil
+				}
+				lines := make([]string, len(list))
+				for i, j := range list {
+					lines[i] = fmt.Sprintf("%s: %s — %s", j.ID, j.Status, j.Command)
+				}
+				return strings.Join(lines, "\n"), nil
+			},
+		},
+		{
+			Name:        "probe_tools",
+			Description: "Safely inspect OS/arch, project root, shell policy, and which dev tools are available on PATH (with versions). Never exposes secret environment variables.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"names": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional subset of allowed tool names to check."},
+				},
+			},
+			ReadOnly: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Names []string `json:"names"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				snap := r.cfg.Snapshot()
+				targets := defaultProbeBinaries
+				if len(a.Names) > 0 {
+					allowedMap := make(map[string]bool)
+					for _, n := range defaultProbeBinaries {
+						allowedMap[n] = true
+					}
+					for _, n := range snap.AllowedCommands {
+						allowedMap[n] = true
+					}
+					targets = nil
+					for _, n := range a.Names {
+						if allowedMap[n] {
+							targets = append(targets, n)
+						}
+					}
+				}
+				type toolReport struct {
+					Name    string `json:"name"`
+					Found   bool   `json:"found"`
+					Path    string `json:"path,omitempty"`
+					Version string `json:"version,omitempty"`
+				}
+				reports := make([]toolReport, 0, len(targets))
+				for _, name := range targets {
+					p, err := exec.LookPath(name)
+					if err != nil {
+						reports = append(reports, toolReport{Name: name, Found: false})
+						continue
+					}
+					ver := probeVersion(ctx, p, name)
+					reports = append(reports, toolReport{Name: name, Found: true, Path: p, Version: ver})
+				}
+				out, _ := json.MarshalIndent(map[string]any{
+					"os":              runtime.GOOS,
+					"arch":            runtime.GOARCH,
+					"projectRoot":     snap.ProjectRoot,
+					"shellEnabled":    snap.ShellEnabled,
+					"allowRawShell":   snap.AllowRawShell,
+					"allowedCommands": snap.AllowedCommands,
+					"tools":           reports,
+				}, "", "  ")
+				return string(out), nil
+			},
+		},
+	}
+}
+
+func probeVersion(ctx context.Context, binPath, name string) string {
+	args := []string{"--version"}
+	if name == "go" {
+		args = []string{"version"}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, binPath, args...)
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	if err := cmd.Run(); err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(buf.String())
+	if nl := strings.IndexByte(line, '\n'); nl >= 0 {
+		line = line[:nl]
+	}
+	return truncateRunes(line, 100)
+}
