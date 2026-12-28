@@ -119,35 +119,6 @@
 
       <div class="card">
         <h3>
-          <span>MCP Endpoint &amp; Tunnel</span>
-          <div class="seg">
-            <button id="tunCF" data-tunnel="cloudflare">Cloudflare</button>
-            <button id="tunTS" data-tunnel="funnel">Tailscale Funnel</button>
-            <button id="tunNone" data-tunnel="none">Local only</button>
-          </div>
-        </h3>
-        <div class="row">
-          <input type="text" id="mcpUrl" readonly value="(initializing tunnel...)">
-          <button id="revealBtn">Show</button>
-          <button id="copyTokBtn">Copy Token</button>
-          <button class="primary" id="copyLinkBtn">Copy Link</button>
-        </div>
-        <div class="tun-cfg">
-          <input type="text" id="publicUrlInput" placeholder="Fixed Public URL (opt, e.g. https://mcp.ngxc.io.vn)">
-          <input type="text" id="cfTunnelInput" class="cf-name-input" placeholder="CF Tunnel name (opt)">
-          <button id="saveTunCfgBtn">Save &amp; Restart</button>
-        </div>
-        <div class="err-msg" id="tunErr"></div>
-        <div class="links">
-          <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener">Gemini Connectors</a>
-          <a href="https://claude.ai/plugins" target="_blank" rel="noopener">Claude Connectors</a>
-          <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">ChatGPT Connectors</a>
-          <span class="muted">Config: <code id="cfgFilePath">~/.config/mcp-gate/config.json</code></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>
           <span>Per-Tool Telemetry Breakdown</span>
           <span class="pill" id="toolStatsPill">0 active tools</span>
         </h3>
@@ -175,6 +146,35 @@
       <div class="section-head">
         <h2>Workspaces &amp; Security</h2>
         <span class="muted">Project jail roots, execution policies, shell allowlist, and OAuth clients</span>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>MCP Endpoint &amp; Tunnel</span>
+          <div class="seg">
+            <button id="tunCF" data-tunnel="cloudflare">Cloudflare</button>
+            <button id="tunTS" data-tunnel="funnel">Tailscale Funnel</button>
+            <button id="tunNone" data-tunnel="none">Local only</button>
+          </div>
+        </h3>
+        <div class="row">
+          <input type="text" id="mcpUrl" readonly value="(initializing tunnel...)">
+          <button id="revealBtn">Show</button>
+          <button id="copyTokBtn">Copy Token</button>
+          <button class="primary" id="copyLinkBtn">Copy Link</button>
+        </div>
+        <div class="tun-cfg">
+          <input type="text" id="publicUrlInput" placeholder="Fixed Public URL (opt, e.g. https://mcp.ngxc.io.vn)">
+          <input type="text" id="cfTunnelInput" class="cf-name-input" placeholder="CF Tunnel name (opt)">
+          <button id="saveTunCfgBtn">Save &amp; Restart</button>
+        </div>
+        <div class="err-msg" id="tunErr"></div>
+        <div class="links">
+          <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener">Gemini Connectors</a>
+          <a href="https://claude.ai/plugins" target="_blank" rel="noopener">Claude Connectors</a>
+          <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">ChatGPT Connectors</a>
+          <span class="muted">Config: <code id="cfgFilePath">~/.config/mcp-gate/config.json</code></span>
+        </div>
       </div>
 
       <div class="grid">
