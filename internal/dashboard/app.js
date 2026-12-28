@@ -864,3 +864,118 @@
   tick();
   setInterval(tick, 2000);
 })();
+
+// --- Swarm Tab (Live Diagram + Worker Pool + Board Queue) ---
+(function initSwarmTab() {
+  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
+  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  async function swarmAction(target, payload) {
+    try {
+      await fetch('/api/swarm/action', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ target, payload }),
+      });
+      await loadSwarm();
+    } catch (_) {}
+  }
+
+  async function loadSwarm() {
+    if (!document.getElementById('tab-swarm')) return;
+    try {
+      const res = await fetch('/api/swarm', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const board = data.board || {};
+      const counts = board.counts || {};
+      const tasks = Array.isArray(board.tasks) ? board.tasks : [];
+      const worker = data.worker || {};
+      const workers = Array.isArray(worker.workers) ? worker.workers : [];
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt('swPending', counts.pending || 0);
+      setTxt('swClaimed', counts.claimed || 0);
+      setTxt('swDone', counts.done || 0);
+      setTxt('swFailed', counts.failed || 0);
+      setTxt('swWorkers', workers.length);
+      setTxt('swCalls', worker.totalCalls || 0);
+      setTxt('navSwarmBadge', (counts.pending || 0) + (counts.claimed || 0));
+      setTxt('swPoolPill', workers.length + ' workers');
+      setTxt('swBoardPill', tasks.length + ' tasks');
+      const toolsEl = document.getElementById('stTools');
+      setTxt('swHubSub', (toolsEl ? toolsEl.textContent : '0') + ' tools');
+
+      const wNodes = document.getElementById('swWorkerNodes');
+      if (wNodes) {
+        wNodes.innerHTML = workers.length
+          ? workers.slice(0, 8).map((w) => `<div class="swarm-node swarm-status-${esc(w.status)}"><div class="swarm-node-title">${esc(w.id)}</div><div class="swarm-node-sub">${esc(w.role)} · ${esc(w.status)} · ${w.calls || 0} calls</div></div>`).join('')
+          : '<div class="swarm-node muted">No workers registered</div>';
+      }
+
+      const tNodes = document.getElementById('swTaskNodes');
+      if (tNodes) {
+        tNodes.innerHTML = tasks.length
+          ? tasks.slice(0, 8).map((t) => `<div class="swarm-node swarm-status-${esc(t.status)}"><div class="swarm-node-title">${esc(t.task)}</div><div class="swarm-node-sub">${esc(t.area)} · ${esc(t.status)}${t.agent ? ' · ' + esc(t.agent) : ''}</div></div>`).join('')
+          : '<div class="swarm-node muted">Queue empty</div>';
+      }
+
+      const poolBody = document.getElementById('swPoolBody');
+      if (poolBody) {
+        poolBody.innerHTML = workers.length
+          ? workers.map((w) => `<tr>
+              <td><code>${esc(w.id)}</code></td>
+              <td>${esc(w.role)}</td>
+              <td>${esc(w.status)}</td>
+              <td>${esc(w.currentTask || '-')}</td>
+              <td>${w.calls || 0} / ${w.errors || 0}</td>
+              <td><div class="sw-actions">
+                <button type="button" data-sw-act="cooldown" data-sw-id="${esc(w.id)}">Cooldown</button>
+                <button type="button" data-sw-act="pause" data-sw-id="${esc(w.id)}">Pause</button>
+                <button type="button" data-sw-act="resume" data-sw-id="${esc(w.id)}">Resume</button>
+              </div></td>
+            </tr>`).join('')
+          : '<tr><td colspan="6" class="muted">No workers registered.</td></tr>';
+        poolBody.querySelectorAll('button[data-sw-act]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const act = btn.getAttribute('data-sw-act');
+            const id = btn.getAttribute('data-sw-id');
+            const payload = { action: act, worker: id };
+            if (act === 'cooldown') payload.cooldown_min = 30;
+            swarmAction('worker_pool', payload);
+          });
+        });
+      }
+
+      const boardBody = document.getElementById('swBoardBody');
+      if (boardBody) {
+        boardBody.innerHTML = tasks.length
+          ? tasks.map((t) => `<tr>
+              <td><code>${esc(t.task)}</code></td>
+              <td>${esc(t.area)}</td>
+              <td>${esc(t.status)}</td>
+              <td>${esc(t.agent || '-')}</td>
+              <td><code>${esc(t.branch || '-')}</code></td>
+              <td>${t.priority || 0}</td>
+            </tr>`).join('')
+          : '<tr><td colspan="6" class="muted">No tasks in board.</td></tr>';
+      }
+    } catch (_) {}
+  }
+
+  const refreshBtn = document.getElementById('swarmRefreshBtn');
+  if (refreshBtn) refreshBtn.addEventListener('click', loadSwarm);
+  const reapBtn = document.getElementById('swarmReapBtn');
+  if (reapBtn) reapBtn.addEventListener('click', () => swarmAction('board', { action: 'reap' }));
+
+  loadSwarm();
+  setInterval(() => {
+    const panel = document.getElementById('tab-swarm');
+    if (panel && panel.classList.contains('active')) loadSwarm();
+  }, 5000);
+})();

@@ -205,6 +205,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleStopJob(w, r)
 	case r.Method == http.MethodPost && path == "/api/oauth/revoke":
 		s.handleOAuthRevoke(w, r)
+	case r.Method == http.MethodGet && path == "/api/swarm":
+		s.handleSwarmGet(w, r)
+	case r.Method == http.MethodPost && path == "/api/swarm/action":
+		s.handleSwarmAction(w, r)
 
 	case r.Method == http.MethodPost && path == "/call":
 		s.handleConvenienceCall(w, r)

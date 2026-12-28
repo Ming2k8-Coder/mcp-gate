@@ -48,6 +48,11 @@
         <span>Jobs &amp; Activity</span>
         <span class="nav-badge" id="navJobsBadge" style="display:none">0</span>
       </button>
+      <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="swarm">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5V12M12 12L6.5 16M12 12l5.5 4"/></svg>
+        <span>Swarm</span>
+        <span class="nav-badge" id="navSwarmBadge">0</span>
+      </button>
     </nav>
 
     <div class="sidebar-footer">
@@ -282,6 +287,67 @@
           <table>
             <thead><tr><th>Workspace</th><th>Language</th><th>Binary</th><th>Idle</th></tr></thead>
             <tbody id="lspBody"><tr><td colspan="4" class="muted">No active LSP servers (enable LSP Diagnostics in Workspaces &amp; Security).</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: SWARM & TOPOLOGY -->
+    <section class="tab-panel" id="tab-swarm" data-panel="swarm">
+      <div class="section-head">
+        <h2>Swarm &amp; Live Topology</h2>
+        <span class="muted">NAT endpoints, worker pool health, board queue, and quick controls</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="stat-lbl">Pending</div><div class="stat-val" id="swPending">0</div></div>
+        <div class="kpi-card"><div class="stat-lbl">Claimed</div><div class="stat-val" id="swClaimed">0</div></div>
+        <div class="kpi-card"><div class="stat-lbl">Done</div><div class="stat-val" id="swDone">0</div></div>
+        <div class="kpi-card"><div class="stat-lbl">Failed</div><div class="stat-val" id="swFailed">0</div></div>
+        <div class="kpi-card"><div class="stat-lbl">Workers</div><div class="stat-val" id="swWorkers">0</div></div>
+        <div class="kpi-card"><div class="stat-lbl">Swarm Calls</div><div class="stat-val" id="swCalls">0</div></div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>Live Flow Diagram</span>
+          <span class="card-head-actions">
+            <button id="swarmRefreshBtn" type="button">Refresh</button>
+            <button id="swarmReapBtn" type="button">Reap Stale</button>
+          </span>
+        </h3>
+        <div class="swarm-graph" id="swarmGraph" aria-label="Live swarm topology diagram">
+          <div class="swarm-node swarm-hub">
+            <div class="swarm-node-title">mcp-gate</div>
+            <div class="swarm-node-sub" id="swHubSub">0 tools</div>
+          </div>
+          <div class="swarm-arrow" aria-hidden="true">→</div>
+          <div class="swarm-col" id="swWorkerNodes">
+            <div class="swarm-node muted">No workers registered</div>
+          </div>
+          <div class="swarm-arrow" aria-hidden="true">→</div>
+          <div class="swarm-col" id="swTaskNodes">
+            <div class="swarm-node muted">Queue empty</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span>Worker Pool</span><span class="pill" id="swPoolPill">0 workers</span></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Worker</th><th>Role</th><th>Status</th><th>Task</th><th>Calls / Err</th><th>Actions</th></tr></thead>
+            <tbody id="swPoolBody"><tr><td colspan="6" class="muted">No workers registered.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span>Board Queue</span><span class="pill" id="swBoardPill">0 tasks</span></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Task</th><th>Area</th><th>Status</th><th>Agent</th><th>Branch</th><th>Prio</th></tr></thead>
+            <tbody id="swBoardBody"><tr><td colspan="6" class="muted">No tasks in board.</td></tr></tbody>
           </table>
         </div>
       </div>
