@@ -39,14 +39,24 @@ func loadCookieHeader(path string) (string, error) {
 		if err := json.Unmarshal(data, &entries); err != nil {
 			return "", fmt.Errorf("parse cookie array: %w", err)
 		}
+		picked := make(map[string]string, len(entries))
+		isGeminiHost := make(map[string]bool, len(entries))
 		for _, e := range entries {
 			if e.Name == "" || e.Value == "" {
 				continue
 			}
-			if e.Domain != "" && !strings.Contains(strings.ToLower(e.Domain), "google.com") {
+			dom := strings.ToLower(strings.TrimSpace(e.Domain))
+			if dom != "" && dom != ".google.com" && dom != "google.com" && dom != "gemini.google.com" {
 				continue
 			}
-			pairs = append(pairs, e.Name+"="+e.Value)
+			gem := dom == "gemini.google.com"
+			if _, exists := picked[e.Name]; !exists || (gem && !isGeminiHost[e.Name]) {
+				picked[e.Name] = e.Value
+				isGeminiHost[e.Name] = gem
+			}
+		}
+		for k, v := range picked {
+			pairs = append(pairs, k+"="+v)
 		}
 	} else {
 		var m map[string]string
@@ -124,6 +134,7 @@ func fetchGeminiUsageViaCookies(ctx context.Context, client *http.Client, baseUR
 	postReq.Header.Set("Origin", baseURL)
 	postReq.Header.Set("Referer", baseURL+"/usage")
 	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+	postReq.Header.Set("X-Same-Domain", "1")
 	postReq.Header.Set("User-Agent", "Mozilla/5.0")
 
 	postResp, err := client.Do(postReq)
