@@ -6,6 +6,7 @@
   let reveal = false;
   let realMcpUrl = '';
   let tunCfgDirty = false;
+  let allowlistDirty = false;
 
   const $ = (id) => document.getElementById(id);
   const THEME_KEY = 'mcp-gate-theme';
@@ -77,16 +78,20 @@
     renderUrl();
   }
 
-  function flashBtn(btn, label) {
+  function flashBtn(btn, label, variant) {
     if (!btn) return;
     const orig = btn.dataset.orig || btn.textContent;
     btn.dataset.orig = orig;
     if (btn._flashTimer) clearTimeout(btn._flashTimer);
+    btn.classList.remove('btn-saved', 'btn-error');
+    if (variant === 'saved') btn.classList.add('btn-saved');
+    if (variant === 'error') btn.classList.add('btn-error');
     btn.textContent = label;
     btn._flashTimer = setTimeout(() => {
       btn.textContent = orig;
+      btn.classList.remove('btn-saved', 'btn-error');
       btn._flashTimer = null;
-    }, 1400);
+    }, 1600);
   }
 
   async function copyText(text, btn) {
@@ -161,18 +166,33 @@
   async function saveTunnelConfig(btn) {
     const publicUrl = $('publicUrlInput').value.trim();
     const cloudflareTunnel = $('cfTunnelInput').value.trim();
-    const r = await fetch('/api/set-tunnel', {
-      method: 'POST',
-      headers: hdrs(true),
-      body: JSON.stringify({ publicUrl, cloudflareTunnel }),
-    });
-    const d = await r.json();
-    $('tunErr').textContent = d.success ? '' : (d.error || 'Failed');
-    if (d.success) {
-      tunCfgDirty = false;
-      flashBtn(btn, 'Saved!');
+    const orig = btn ? (btn.dataset.orig || btn.textContent) : '';
+    if (btn) {
+      btn.dataset.orig = orig;
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
     }
-    tick();
+    try {
+      const r = await fetch('/api/set-tunnel', {
+        method: 'POST',
+        headers: hdrs(true),
+        body: JSON.stringify({ publicUrl, cloudflareTunnel }),
+      });
+      const d = await r.json();
+      $('tunErr').textContent = d.success ? '' : (d.error || 'Failed');
+      if (d.success) {
+        tunCfgDirty = false;
+        flashBtn(btn, 'Saved!', 'saved');
+      } else {
+        flashBtn(btn, 'Failed', 'error');
+      }
+      tick();
+    } catch (err) {
+      $('tunErr').textContent = err && err.message ? err.message : 'Failed to save tunnel config';
+      flashBtn(btn, 'Failed', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function addWorkspace(overridePath) {
@@ -250,15 +270,42 @@
     await saveSetting(key, val);
   }
 
-  async function saveAllowlist() {
+  async function saveAllowlist(btn) {
+    const targetBtn = btn || $('saveAllowlistBtn');
     const raw = $('allowlist').value;
     const list = raw.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-    await fetch('/api/settings', {
-      method: 'POST',
-      headers: hdrs(true),
-      body: JSON.stringify({ allowedCommands: list }),
-    });
-    tick();
+    const orig = targetBtn ? (targetBtn.dataset.orig || targetBtn.textContent) : '';
+    if (targetBtn) {
+      targetBtn.dataset.orig = orig;
+      targetBtn.disabled = true;
+      targetBtn.textContent = 'Saving...';
+    }
+    try {
+      const r = await fetch('/api/settings', {
+        method: 'POST',
+        headers: hdrs(true),
+        body: JSON.stringify({ allowedCommands: list }),
+      });
+      if (!r.ok) {
+        let msg = 'HTTP ' + r.status;
+        try {
+          const d = await r.json();
+          if (d && d.error) msg = d.error;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      allowlistDirty = false;
+      if ($('allowlistErr')) $('allowlistErr').textContent = '';
+      flashBtn(targetBtn, 'Saved!', 'saved');
+      tick();
+    } catch (err) {
+      if ($('allowlistErr')) {
+        $('allowlistErr').textContent = err && err.message ? err.message : 'Failed to save allowlist';
+      }
+      flashBtn(targetBtn, 'Failed', 'error');
+    } finally {
+      if (targetBtn) targetBtn.disabled = false;
+    }
   }
 
   async function stopJob(id) {
@@ -321,7 +368,9 @@
       $('togJail').checked = d.skipJail;
 
       const al = $('allowlist');
-      if (document.activeElement !== al) al.value = (d.allowedCommands || []).join(', ');
+      if (!allowlistDirty && document.activeElement !== al) {
+        al.value = (d.allowedCommands || []).join(', ');
+      }
 
       const workspaces = d.workspaces || [];
       const wsPaths = new Set(workspaces.map((w) => w.path));
@@ -440,7 +489,14 @@
       'Disable Folder Jail? AI clients will access your entire filesystem.'
     )
   );
-  $('saveAllowlistBtn').addEventListener('click', saveAllowlist);
+  $('saveAllowlistBtn').addEventListener('click', (e) => saveAllowlist(e.currentTarget));
+  $('allowlist').addEventListener('input', () => { allowlistDirty = true; });
+  $('allowlist').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      saveAllowlist($('saveAllowlistBtn'));
+    }
+  });
   $('addSkillsDirBtn').addEventListener('click', addSkillsDir);
   $('skillsDirInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') addSkillsDir();

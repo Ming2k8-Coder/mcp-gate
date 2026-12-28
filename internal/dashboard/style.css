@@ -214,6 +214,18 @@ button.danger {
 button.danger:hover {
   background: var(--destructive); border-color: var(--destructive); color: var(--destructive-foreground);
 }
+button.btn-saved,
+button.btn-saved:hover {
+  border-color: var(--status-positive);
+  background: color-mix(in srgb, var(--status-positive) 14%, transparent);
+  color: var(--status-positive);
+}
+button.btn-error,
+button.btn-error:hover {
+  border-color: var(--status-danger);
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  color: var(--status-danger);
+}
 
 .seg {
   display: inline-flex; border: 1px solid var(--border);
@@ -276,7 +288,8 @@ button.danger:hover {
 }
 .ws-rm-btn { padding: 4px 9px; font-size: 11px; flex-shrink: 0; }
 button:disabled { opacity: .45; cursor: not-allowed; }
-button:disabled:hover { border-color: var(--destructive); background: transparent; color: var(--status-danger); }
+button:disabled:hover { border-color: var(--border); background: var(--secondary); color: var(--secondary-foreground); }
+button.danger:disabled:hover { border-color: var(--destructive); background: transparent; color: var(--status-danger); }
 
 .recents { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .recent-btn {
