@@ -15,8 +15,8 @@
       "totalRespBytes": 15819,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 76,
-      "p95Us": 5403
+      "p50Us": 82,
+      "p95Us": 5097
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10690,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 441,
-      "p95Us": 6960
+      "p50Us": 273,
+      "p95Us": 6358
     },
     {
       "id": "S1_explore_symbol",
@@ -41,8 +41,8 @@
       "totalRespBytes": 2755,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 527,
-      "p95Us": 710
+      "p50Us": 348,
+      "p95Us": 735
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 86,
-      "p95Us": 188
+      "p50Us": 128,
+      "p95Us": 207
     },
     {
       "id": "S2_refactor_batched",
@@ -67,8 +67,8 @@
       "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 325,
-      "p95Us": 469
+      "p50Us": 404,
+      "p95Us": 560
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 99,
-      "p95Us": 259
+      "p50Us": 102,
+      "p95Us": 150
     },
     {
       "id": "S3_large_payload",
@@ -93,8 +93,8 @@
       "totalRespBytes": 21858,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 547,
-      "p95Us": 4340
+      "p50Us": 357,
+      "p95Us": 2946
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 182107,
-      "p95Us": 196569
+      "p50Us": 159791,
+      "p95Us": 171308
     },
     {
       "id": "S4_checks_full",
@@ -119,13 +119,13 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 164069,
-      "p95Us": 168916
+      "p50Us": 164148,
+      "p95Us": 174017
     }
   ],
   "protocol": {
-    "toolsCount": 22,
-    "toolsListBytes": 11120,
+    "toolsCount": 23,
+    "toolsListBytes": 11710,
     "sampleCallWireBytes": 710,
     "sampleCallBodyBytes": 591,
     "perToolSchemaBytes": [
@@ -152,6 +152,10 @@
       {
         "name": "run_checks",
         "bytes": 682
+      },
+      {
+        "name": "ast_edit",
+        "bytes": 589
       },
       {
         "name": "read_file",

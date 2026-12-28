@@ -7,20 +7,20 @@
 
 | Scenario | Calls | Logical Ops | Calls / 10 Ops | Req Bytes | Resp Bytes | Trunc Rate | Err Rate | P50 (µs) | P95 (µs) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `S1_explore_naive` | 9 | 9 | 10.00 | 372 | 15819 | 0.0% | 0.0% | 76 | 5403 |
-| `S1_explore_batched` | 3 | 9 | 3.33 | 393 | 10690 | 0.0% | 0.0% | 441 | 6960 |
-| `S1_explore_symbol` | 2 | 9 | 2.22 | 218 | 2755 | 0.0% | 0.0% | 527 | 710 |
-| `S2_refactor_naive` | 6 | 6 | 10.00 | 710 | 190 | 0.0% | 0.0% | 86 | 188 |
-| `S2_refactor_batched` | 1 | 6 | 1.67 | 566 | 1134 | 0.0% | 0.0% | 325 | 469 |
-| `S2_edit_mismatch` | 2 | 1 | 20.00 | 228 | 32 | 0.0% | 50.0% | 99 | 259 |
-| `S3_large_payload` | 3 | 3 | 10.00 | 142 | 21858 | 66.7% | 0.0% | 547 | 4340 |
-| `S4_checks_compact` | 1 | 2 | 5.00 | 134 | 43 | 0.0% | 0.0% | 182107 | 196569 |
-| `S4_checks_full` | 1 | 2 | 5.00 | 131 | 157 | 0.0% | 0.0% | 164069 | 168916 |
+| `S1_explore_naive` | 9 | 9 | 10.00 | 372 | 15819 | 0.0% | 0.0% | 82 | 5097 |
+| `S1_explore_batched` | 3 | 9 | 3.33 | 393 | 10690 | 0.0% | 0.0% | 273 | 6358 |
+| `S1_explore_symbol` | 2 | 9 | 2.22 | 218 | 2755 | 0.0% | 0.0% | 348 | 735 |
+| `S2_refactor_naive` | 6 | 6 | 10.00 | 710 | 190 | 0.0% | 0.0% | 128 | 207 |
+| `S2_refactor_batched` | 1 | 6 | 1.67 | 566 | 1134 | 0.0% | 0.0% | 404 | 560 |
+| `S2_edit_mismatch` | 2 | 1 | 20.00 | 228 | 32 | 0.0% | 50.0% | 102 | 150 |
+| `S3_large_payload` | 3 | 3 | 10.00 | 142 | 21858 | 66.7% | 0.0% | 357 | 2946 |
+| `S4_checks_compact` | 1 | 2 | 5.00 | 134 | 43 | 0.0% | 0.0% | 159791 | 171308 |
+| `S4_checks_full` | 1 | 2 | 5.00 | 131 | 157 | 0.0% | 0.0% | 164148 | 174017 |
 
 ## S5 Protocol & Schema Overhead
 
-- **Tools exposed in `tools/list`**: `22`
-- **Total `tools/list` wire bytes**: `11120 B` (`10.86 KB`)
+- **Tools exposed in `tools/list`**: `23`
+- **Total `tools/list` wire bytes**: `11710 B` (`11.44 KB`)
 - **Sample `tools/call` framing**: `710 B` wire vs `591 B` raw body (`+119 B` envelope)
 
 ### Top 10 Largest Tool Schemas
@@ -33,7 +33,7 @@
 | `apply_edits` | 914 |
 | `read_slices` | 748 |
 | `run_checks` | 682 |
+| `ast_edit` | 589 |
 | `read_file` | 497 |
 | `git_commit_context` | 472 |
 | `quick_outline` | 471 |
-| `manage_job` | 455 |
