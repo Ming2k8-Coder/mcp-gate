@@ -39,3 +39,12 @@ Implemented in `internal/tools/workers.go`:
 - **`.golangci.yml`** + **`make lint`**: `gofmt -l`, `go vet ./...`, and `golangci-lint` (when installed).
 - **`.githooks/pre-commit`** + **`make install-hooks`**: staged `gofmt` check, secret filename guard, and `go vet ./...`.
 - **`.github/workflows/ci.yml`**: `Test & Vet` (`go vet`, `golangci-lint` new issues, `go build`, `go test -race -count=1 ./...`) and non-blocking `Refactor Warnings` for non-test `.go` files over 500 lines.
+
+## 6. Gemini Web Quota Notes (`/usage`)
+
+Verified via Firefox DevTools MCP on `https://gemini.google.com/usage`:
+
+- Gemini Web renders both the **5-hour rolling limit** (`Mức sử dụng hiện tại`) and the **7-day weekly limit** (`Hạn mức hằng tuần`) along with reset times.
+- Loading `/usage` calls `/_/BardChatUi/data/batchexecute?rpcids=MaZiqc` (alongside `ESY5D`).
+- Standalone CLI tools using only `__Secure-1PSID` + `__Secure-1PSIDTS` hit `HTTP 401`; reading from a full authenticated browser session works cleanly.
+- `internal/tools/gemini_usage.go` provides a pure-Go, zero-dependency `parseGeminiUsageText` helper to parse rendered `/usage` text (Vietnamese & English) into structured `GeminiQuota` values, which can be fed into `worker_pool` (`cooldown` / `resume` / `usage`).
