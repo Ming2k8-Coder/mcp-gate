@@ -92,19 +92,44 @@ func loadBoardState(path string) (boardState, error) {
 	return st, nil
 }
 
+const maxBoardEvents = 500
+
 func saveBoardState(path string, st boardState) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if len(st.Events) > maxBoardEvents {
+		st.Events = st.Events[len(st.Events)-maxBoardEvents:]
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".board-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := tmpFile.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }
 
 func inferBoardArea(agent string) string {

@@ -59,18 +59,26 @@ func (r *Registry) worktreeTools() []ToolDef {
 					if strings.TrimSpace(a.Path) == "" {
 						return "", fmt.Errorf("path is required for create")
 					}
-					if strings.TrimSpace(a.Branch) == "" {
+					branch := strings.TrimSpace(a.Branch)
+					if branch == "" {
 						return "", fmt.Errorf("branch is required for create")
+					}
+					if strings.HasPrefix(branch, "-") {
+						return "", fmt.Errorf("invalid branch name %q: must not start with '-'", branch)
 					}
 					base := strings.TrimSpace(a.Base)
 					if base == "" {
 						base = "HEAD"
 					}
+					if strings.HasPrefix(base, "-") {
+						return "", fmt.Errorf("invalid base ref %q: must not start with '-'", base)
+					}
 					wtPath := a.Path
 					if !filepath.IsAbs(wtPath) {
 						wtPath = filepath.Join(ws.Path, wtPath)
 					}
-					args := []string{"worktree", "add", "-b", a.Branch, wtPath, base}
+					wtPath = filepath.Clean(wtPath)
+					args := []string{"worktree", "add", "-b", branch, wtPath, base}
 					code, out, err := r.runGit(ctx, args, 30*time.Second)
 					if err != nil {
 						return "", err
