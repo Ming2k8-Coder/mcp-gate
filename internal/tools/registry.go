@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -90,6 +92,8 @@ type CallRecord struct {
 	ResponseBytes int    `json:"respBytes,omitempty"`
 	Truncated     bool   `json:"truncated,omitempty"`
 	Detail        string `json:"detail,omitempty"`
+	AgentID       string `json:"agentId,omitempty"`
+	AgentRole     string `json:"agentRole,omitempty"`
 }
 
 type ToolStats struct {
@@ -111,9 +115,11 @@ type StatsSnapshot struct {
 }
 
 type Registry struct {
-	cfg   *config.State
-	tools []ToolDef
-	byKey map[string]ToolDef
+	cfg          *config.State
+	tools        []ToolDef
+	byKey        map[string]ToolDef
+	allowedTools map[string]bool
+	allowAnyCwd  bool
 
 	mu             sync.Mutex
 	totalCalls     int64
@@ -129,6 +135,12 @@ type Registry struct {
 
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
+}
+
+// SetAllowAnyCwd enables dynamic per-call directory resolution via `cwd`
+// (or an absolute `workspace` path) for trusted local stdio/CLI hosts like agy/omp.
+func (r *Registry) SetAllowAnyCwd(enabled bool) {
+	r.allowAnyCwd = enabled
 }
 
 // SetTelemetryLogger attaches an optional async JSONL telemetry logger to the registry.
@@ -165,6 +177,63 @@ func NewRegistry(cfg *config.State) *Registry {
 	return r
 }
 
+// FastProfileTools is the compact high-leverage toolset for local coding agents
+// (e.g. Antigravity / OMP) that already have built-in single-file/shell tools.
+var FastProfileTools = []string{
+	"batch_search",
+	"read_slices",
+	"quick_outline",
+	"apply_edits",
+	"ast_edit",
+	"run_checks",
+	"git_commit_context",
+	"git_commit",
+}
+
+// SetToolFilter restricts exposed and callable tools by profile ("full" or
+// "fast") or an explicit list of tool names (which overrides profile).
+func (r *Registry) SetToolFilter(profile string, explicit []string) error {
+	if len(explicit) > 0 {
+		set := make(map[string]bool, len(explicit))
+		for _, raw := range explicit {
+			name := strings.TrimSpace(raw)
+			if name == "" {
+				continue
+			}
+			if _, ok := r.byKey[name]; !ok {
+				return fmt.Errorf("unknown tool %q in --tools", name)
+			}
+			set[name] = true
+		}
+		if len(set) == 0 {
+			return errors.New("--tools must specify at least one tool name")
+		}
+		r.allowedTools = set
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "", "full":
+		r.allowedTools = nil
+		return nil
+	case "fast":
+		set := make(map[string]bool, len(FastProfileTools))
+		for _, name := range FastProfileTools {
+			set[name] = true
+		}
+		r.allowedTools = set
+		return nil
+	default:
+		return fmt.Errorf("unknown tool profile %q (expected full or fast)", profile)
+	}
+}
+
+func (r *Registry) toolAllowed(name string) bool {
+	if r.allowedTools == nil {
+		return true
+	}
+	return r.allowedTools[name]
+}
+
 func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.fileTools()...)
 	r.tools = append(r.tools, r.astTools()...)
@@ -172,6 +241,8 @@ func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.outlineTools()...)
 	r.tools = append(r.tools, r.gitTools()...)
 	r.tools = append(r.tools, r.commitTools()...)
+	r.tools = append(r.tools, r.worktreeTools()...)
+	r.tools = append(r.tools, r.boardTools()...)
 	r.tools = append(r.tools, r.shellTools()...)
 	r.tools = append(r.tools, r.networkTools()...)
 	r.tools = append(r.tools, r.skillTools()...)
@@ -196,6 +267,9 @@ func (r *Registry) List() []ToolMeta {
 
 	out := make([]ToolMeta, 0, len(r.tools))
 	for _, t := range r.tools {
+		if !r.toolAllowed(t.Name) {
+			continue
+		}
 		if t.Name == "set_project" && !snap.SkipJail {
 			continue
 		}
@@ -210,7 +284,11 @@ func (r *Registry) List() []ToolMeta {
 		}
 		schema := t.InputSchema
 		if !t.NoWorkspace {
-			schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
+			if r.allowAnyCwd {
+				schema = withCwdSchema(t.InputSchema)
+			} else {
+				schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
+			}
 		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
@@ -263,6 +341,25 @@ func withWorkspaceSchema(base map[string]any, desc string, required bool) map[st
 	return schema
 }
 
+func withCwdSchema(base map[string]any) map[string]any {
+	schema := maps.Clone(base)
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	var props map[string]any
+	if existing, ok := schema["properties"].(map[string]any); ok {
+		props = maps.Clone(existing)
+	} else {
+		props = make(map[string]any)
+	}
+	props["cwd"] = map[string]any{
+		"type":        "string",
+		"description": "Project directory path",
+	}
+	schema["properties"] = props
+	return schema
+}
+
 func (r *Registry) workspaceOf(ctx context.Context) (config.Workspace, error) {
 	if ws, ok := WorkspaceFromContext(ctx); ok {
 		return ws, nil
@@ -270,17 +367,48 @@ func (r *Registry) workspaceOf(ctx context.Context) (config.Workspace, error) {
 	return r.cfg.ResolveWorkspace("")
 }
 
-func extractWorkspaceArg(raw json.RawMessage) string {
+func extractWorkspaceAndCwdArgs(raw json.RawMessage) (string, string) {
 	if len(raw) == 0 {
-		return ""
+		return "", ""
 	}
 	var holder struct {
 		Workspace string `json:"workspace"`
+		Cwd       string `json:"cwd"`
 	}
 	if err := json.Unmarshal(raw, &holder); err != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(holder.Workspace)
+	return strings.TrimSpace(holder.Workspace), strings.TrimSpace(holder.Cwd)
+}
+
+func (r *Registry) resolveCallWorkspace(reqWS, reqCwd string) (config.Workspace, error) {
+	if r.allowAnyCwd {
+		dir := reqCwd
+		if dir == "" && reqWS != "" && (filepath.IsAbs(reqWS) || strings.HasPrefix(reqWS, "~") || strings.ContainsAny(reqWS, `/\`) || reqWS == ".") {
+			dir = reqWS
+		}
+		if dir != "" {
+			if dir == "~" || strings.HasPrefix(dir, "~/") {
+				if home, err := os.UserHomeDir(); err == nil {
+					if dir == "~" {
+						dir = home
+					} else {
+						dir = filepath.Join(home, dir[2:])
+					}
+				}
+			}
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return config.Workspace{}, fmt.Errorf("invalid cwd %q: %w", dir, err)
+			}
+			info, err := os.Stat(abs)
+			if err != nil || !info.IsDir() {
+				return config.Workspace{}, fmt.Errorf("cwd directory not found: %s", abs)
+			}
+			return config.Workspace{Name: filepath.Base(abs), Path: abs}, nil
+		}
+	}
+	return r.cfg.ResolveWorkspace(reqWS)
 }
 
 func (r *Registry) Count() int {
@@ -300,11 +428,16 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		rawArgs = json.RawMessage(`{}`)
 	}
 	reqBytes := len(rawArgs)
-	reqWS := extractWorkspaceArg(rawArgs)
+	reqWS, reqCwd := extractWorkspaceAndCwdArgs(rawArgs)
 
 	tool, ok := r.byKey[name]
 	if !ok {
 		err := fmt.Errorf("unknown tool: %s", name)
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+	if !r.toolAllowed(name) {
+		err := fmt.Errorf("tool %s is disabled by active tool profile", name)
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
 	}
@@ -332,7 +465,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 
 	wsName := ""
 	if !tool.NoWorkspace {
-		ws, err := r.cfg.ResolveWorkspace(reqWS)
+		ws, err := r.resolveCallWorkspace(reqWS, reqCwd)
 		if err != nil {
 			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 			return "", err
