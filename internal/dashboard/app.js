@@ -1056,3 +1056,70 @@
   syncLabels();
   setInterval(syncLabels, 3000);
 })();
+
+// --- Orchestra Auto-Discovery & Real-Event Packet Animation ---
+(function initOrchestraPackets() {
+  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
+  const knownAgents = new Set();
+  let lastEventKey = '';
+  let initialized = false;
+
+  const firePacket = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('firing');
+    void el.offsetWidth;
+    el.classList.add('firing');
+  };
+
+  async function pollOrchestra() {
+    try {
+      const res = await fetch('/api/swarm', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const board = data.board || {};
+      const events = Array.isArray(board.events) ? board.events : [];
+      const workers = Array.isArray(data.worker?.workers) ? data.worker.workers : [];
+      const tasks = Array.isArray(board.tasks) ? board.tasks : [];
+
+      // Discover agents from both worker_pool and board events (e.g. join/say/claim)
+      const discovered = new Map();
+      workers.forEach((w) => discovered.set(w.id, { id: w.id, role: w.role, status: w.status, calls: w.calls || 0 }));
+      events.forEach((ev) => {
+        if (ev.agent && !discovered.has(ev.agent)) {
+          discovered.set(ev.agent, { id: ev.agent, role: ev.room || 'agent', status: 'idle', calls: 0 });
+        }
+      });
+
+      let newestKey = '';
+      if (events.length > 0) {
+        const last = events[events.length - 1];
+        newestKey = `${last.ts}|${last.agent}|${last.tag}|${last.msg}`;
+      }
+
+      if (initialized && newestKey && newestKey !== lastEventKey) {
+        firePacket('orchPacket1');
+        setTimeout(() => firePacket('orchPacket2'), 180);
+      }
+      lastEventKey = newestKey;
+      initialized = true;
+
+      const wNodes = document.getElementById('swWorkerNodes');
+      if (wNodes && discovered.size > 0) {
+        const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        wNodes.innerHTML = [...discovered.values()].slice(0, 12).map((a) => {
+          const isNew = !knownAgents.has(a.id);
+          knownAgents.add(a.id);
+          return `<div class="swarm-node swarm-status-${esc(a.status)}${isNew ? ' orch-new' : ''}"><div class="swarm-node-title">${esc(a.id)}</div><div class="swarm-node-sub">${esc(a.role)} · ${esc(a.status)}${a.calls ? ' · ' + a.calls + ' calls' : ''}</div></div>`;
+        }).join('');
+      }
+
+      const ovS = document.getElementById('ovSwarmSub');
+      if (ovS) ovS.textContent = `${discovered.size} agents · ${tasks.filter((t) => t.status === 'pending').length} pending`;
+    } catch (_) {}
+  }
+
+  pollOrchestra();
+  setInterval(pollOrchestra, 3000);
+})();
