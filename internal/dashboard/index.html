@@ -177,6 +177,25 @@
         </div>
       </div>
 
+      <div class="card">
+        <h3>
+          <span>Scoped Agent Links (Generate / Revoke)</span>
+          <span class="pill" id="agentLinksCountPill">0 links</span>
+        </h3>
+        <div class="row">
+          <input type="text" id="agentLinkIdInput" placeholder="Agent ID (e.g. gem-1, rev-1)">
+          <input type="text" id="agentLinkRoleInput" placeholder="Role (fe, be, qa, rev...)" style="max-width:170px">
+          <button id="genAgentLinkBtn" class="primary" type="button">Generate Link</button>
+        </div>
+        <div class="err-msg" id="agentLinkOut"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Role</th><th>Created</th><th>Action</th></tr></thead>
+            <tbody id="agentLinksBody"><tr><td colspan="4" class="muted">No scoped links yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="grid">
         <div class="card">
           <h3>

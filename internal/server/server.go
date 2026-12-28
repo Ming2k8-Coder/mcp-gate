@@ -209,6 +209,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleSwarmGet(w, r)
 	case r.Method == http.MethodPost && path == "/api/swarm/action":
 		s.handleSwarmAction(w, r)
+	case r.Method == http.MethodGet && path == "/api/agent-links":
+		s.handleAgentLinksList(w, r)
+	case r.Method == http.MethodPost && path == "/api/agent-links/generate":
+		s.handleAgentLinksGenerate(w, r)
+	case r.Method == http.MethodPost && path == "/api/agent-links/revoke":
+		s.handleAgentLinksRevoke(w, r)
 
 	case r.Method == http.MethodPost && path == "/call":
 		s.handleConvenienceCall(w, r)

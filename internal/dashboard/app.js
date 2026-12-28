@@ -1123,3 +1123,63 @@
   pollOrchestra();
   setInterval(pollOrchestra, 3000);
 })();
+
+// --- Scoped Agent Links (Generate / Revoke) ---
+(function initAgentLinks() {
+  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
+  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  async function loadLinks() {
+    const body = document.getElementById('agentLinksBody');
+    const pill = document.getElementById('agentLinksCountPill');
+    if (!body) return;
+    try {
+      const res = await fetch('/api/agent-links', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const links = Array.isArray(data.links) ? data.links : [];
+      if (pill) pill.textContent = links.length + ' links';
+      body.innerHTML = links.length
+        ? links.map((l) => `<tr>
+            <td><code>${esc(l.id)}</code></td>
+            <td>${esc(l.role || '-')}</td>
+            <td>${esc((l.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
+            <td><button type="button" data-revoke-id="${esc(l.id)}">Revoke</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="muted">No scoped links yet.</td></tr>';
+      body.querySelectorAll('button[data-revoke-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await fetch('/api/agent-links/revoke', {
+            method: 'POST', headers,
+            body: JSON.stringify({ id: btn.getAttribute('data-revoke-id') })
+          });
+          loadLinks();
+        });
+      });
+    } catch (_) {}
+  }
+
+  const genBtn = document.getElementById('genAgentLinkBtn');
+  if (genBtn) {
+    genBtn.addEventListener('click', async () => {
+      const id = (document.getElementById('agentLinkIdInput')?.value || '').trim();
+      const role = (document.getElementById('agentLinkRoleInput')?.value || '').trim();
+      const out = document.getElementById('agentLinkOut');
+      const res = await fetch('/api/agent-links/generate', {
+        method: 'POST', headers,
+        body: JSON.stringify({ id, role })
+      });
+      const data = await res.json();
+      if (out && data.ok) {
+        const base = (document.getElementById('mcpUrl')?.value || '').split('?')[0];
+        out.style.color = '#16a34a';
+        out.textContent = `Token (${data.entry.id}): ${data.token}` + (base.startsWith('http') ? `  |  URL: ${base}?token=${data.token}` : '');
+        loadLinks();
+      }
+    });
+  }
+
+  loadLinks();
+})();
