@@ -87,3 +87,11 @@ func (s *Server) handleAgentLinksRevoke(w http.ResponseWriter, r *http.Request) 
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed})
 }
+
+func verifyAgentLink(candidate string) (security.AgentIdentity, bool) {
+	defaultAgentLinks.mu.RLock()
+	entries := make([]security.AgentTokenEntry, len(defaultAgentLinks.entries))
+	copy(entries, defaultAgentLinks.entries)
+	defaultAgentLinks.mu.RUnlock()
+	return security.VerifyAgentToken(entries, candidate)
+}

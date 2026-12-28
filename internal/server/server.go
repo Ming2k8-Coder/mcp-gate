@@ -337,6 +337,10 @@ func (s *Server) authorized(r *http.Request, pathToken string) bool {
 	if security.SafeEqual(given, master) {
 		return true
 	}
+	if id, ok := verifyAgentLink(given); ok {
+		*r = *r.WithContext(security.WithAgentIdentity(r.Context(), id))
+		return true
+	}
 	if sid := r.URL.Query().Get("sessionId"); sid != "" {
 		s.mu.Lock()
 		sess := s.sseSessions[sid]
