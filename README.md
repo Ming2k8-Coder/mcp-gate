@@ -108,6 +108,8 @@ mcp-gate telemetry --all --json  # Full machine-readable telemetry summary
 - **Editing & Refactoring:** `apply_edits` (atomic multi-file create/overwrite/hunk edits with `dryRun`, `diff`, and `verify`), `ast_edit`, `move_file`, `delete_file`.
 - **Git:** `git_status`, `git_diff`, `git_commit_context`, `git_commit` (single Conventional Commit or dependency-ordered split plan via `commits[]`; never pushes).
 - **Execution & Diagnostics:** `execute_command`, `run_checks` (parallel non-interactive checks with compact head-tail failure folding), `manage_job` (background jobs), `probe_tools`.
+- **Multi-Agent Coordination:** built-in `board` tool (atomic task queue with cross-process `flock`, role inference, rooms/DMs, `who`, `health`, `skills`, `archive`, branch conflict detection, and `reap` dry-run), `git_worktree` helper with safe symlink handling, and scoped per-agent token helpers.
+- **Local Host Modes:** `stdio` (`--profile fast`), direct `cli` invocation, `snapshot` (250 ms fail-open project summary), and `init` with embedded `agy` / `omp` adapter templates.
 - **Workspaces, Skills & Web:** `list_workspaces`, `set_project` (requires jail disabled), `list_skills`, `read_skill`, `fetch_url` (SSRF-safe public `https://`, max 300 KB).
 
 ## Benchmarks
@@ -137,12 +139,16 @@ Full report: [`docs/benchmarks/baseline.md`](docs/benchmarks/baseline.md).
 - **SSRF-safe fetch** (`internal/security/fetch.go`) permits only public `https://` targets and caps response size at 300 KB.
 - **No remote push:** `git_commit` creates local commits only and never runs `git push`.
 
-## Development
+## Development & CI
 
 ```bash
 make test   # go test -race -count=1 ./...
 make vet    # go vet ./...
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every `push` and `pull_request` to `main`:
+- **`Test & Vet`:** `gofmt` check (warning), `go vet ./...`, `go build ./cmd/mcp-gate`, and `go test -race -count=1 ./...`.
+- **`Refactor Warnings`:** non-blocking warning annotations and a step summary table for non-test `.go` files exceeding 500 lines.
 
 Repository layout:
 
