@@ -20,7 +20,12 @@ if echo "$staged_files" | grep -Eq '(^|/)(\.env|id_rsa|id_ed25519|session\.json|
   exit 1
 fi
 
-# 3. Run go vet when Go files are staged
+# 3. Mirror CI checks when Go files are staged
 if [ -n "$staged_go" ]; then
+  echo "[pre-commit] go vet ./..."
   go vet ./...
+  echo "[pre-commit] go build ./cmd/mcp-gate"
+  go build -o /dev/null ./cmd/mcp-gate
+  echo "[pre-commit] go test -race -count=1 ./..."
+  go test -race -count=1 ./...
 fi
