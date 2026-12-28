@@ -363,6 +363,7 @@
         <h3>
           <span>Worker Pool</span>
           <span class="card-head-actions">
+            <button id="swarmNotifyBtn" type="button">Notify: OFF</button>
             <button id="swarmRefreshBtn" type="button">Refresh</button>
             <button id="swarmReapBtn" type="button">Reap Stale</button>
             <span class="pill" id="swPoolPill">0 workers</span>
@@ -388,11 +389,50 @@
       </div>
 
       <div class="card">
-        <h3><span>Board Queue</span><span class="pill" id="swBoardPill">0 tasks</span></h3>
+        <h3>
+          <span>Board Queue</span>
+          <span class="card-head-actions">
+            <button id="swClearDoneBtn" type="button">Clear Done</button>
+            <span class="pill" id="swBoardPill">0 tasks</span>
+          </span>
+        </h3>
+        <div class="sw-filter-bar">
+          <div id="swStatusFilters" class="sw-filter-pills">
+            <button type="button" data-sw-status="all" class="active">All (0)</button>
+            <button type="button" data-sw-status="pending">Pending (0)</button>
+            <button type="button" data-sw-status="claimed">Claimed (0)</button>
+            <button type="button" data-sw-status="done">Done (0)</button>
+            <button type="button" data-sw-status="failed">Failed (0)</button>
+          </div>
+          <select id="swAreaFilter" aria-label="Filter by area">
+            <option value="all">All areas</option>
+            <option value="ui">ui</option>
+            <option value="go">go</option>
+            <option value="rust">rust</option>
+            <option value="qa">qa</option>
+            <option value="ops">ops</option>
+            <option value="docs">docs</option>
+          </select>
+        </div>
+        <div class="row sw-add-row">
+          <input type="text" id="swNewTaskInput" placeholder="Task ID (e.g. mg-fix-x)" style="max-width:170px">
+          <select id="swNewAreaInput" aria-label="Task area" style="max-width:100px">
+            <option value="ui">ui</option>
+            <option value="go">go</option>
+            <option value="rust">rust</option>
+            <option value="qa">qa</option>
+            <option value="ops">ops</option>
+            <option value="docs">docs</option>
+          </select>
+          <input type="text" id="swNewBranchInput" placeholder="Branch (optional)" style="max-width:170px">
+          <input type="number" id="swNewPrioInput" value="50" min="1" max="999" aria-label="Priority" style="max-width:72px">
+          <input type="text" id="swNewNoteInput" placeholder="Short note...">
+          <button id="swAddTaskBtn" class="primary" type="button">Add Task</button>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Task</th><th>Area</th><th>Status</th><th>Agent</th><th>Branch</th><th>Prio</th></tr></thead>
-            <tbody id="swBoardBody"><tr><td colspan="6" class="muted">No tasks in board.</td></tr></tbody>
+            <thead><tr><th>Task</th><th>Area</th><th>Status</th><th>Agent</th><th>Branch</th><th>Prio</th><th>Actions</th></tr></thead>
+            <tbody id="swBoardBody"><tr><td colspan="7" class="muted">No tasks in board.</td></tr></tbody>
           </table>
         </div>
       </div>
