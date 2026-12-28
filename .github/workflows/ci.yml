@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unfmt=$(gofmt -l .)
+          if [ -n "$unfmt" ]; then
+            echo "::warning title=gofmt::Unformatted files:"
+            echo "$unfmt"
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./cmd/mcp-gate
+
+      - name: Test (race)
+        run: go test -race -count=1 ./...
+
+  refactor-warnings:
+    name: Refactor Warnings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Warn on oversized Go files (>500 lines)
+        shell: bash
+        run: |
+          threshold=500
+          found=0
+          {
+            echo "### Refactor Warnings (> ${threshold} lines)"
+            echo ""
+            echo "| File | Lines |"
+            echo "| --- | ---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r file; do
+            lines=$(wc -l < "$file")
+            if [ "$lines" -gt "$threshold" ]; then
+              found=1
+              echo "::warning file=${file},title=Large file (${lines} lines)::Consider splitting ${file} (>${threshold} lines)"
+              echo "| \`${file}\` | ${lines} |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < <(find . -name '*.go' -not -name '*_test.go' -not -path './.git/*' | sort)
+
+          if [ "$found" -eq 0 ]; then
+            echo "No oversized non-test Go files found." >> "$GITHUB_STEP_SUMMARY"
+          fi

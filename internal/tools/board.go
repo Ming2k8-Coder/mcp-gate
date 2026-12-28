@@ -132,26 +132,98 @@ func saveBoardState(path string, st boardState) error {
 	return nil
 }
 
-func inferBoardArea(agent string) string {
+type boardRoleSpec struct {
+	Role    string `json:"role"`
+	Area    string `json:"area"`
+	Room    string `json:"room"`
+	Summary string `json:"summary"`
+}
+
+func inferBoardRole(agent string) boardRoleSpec {
 	low := strings.ToLower(strings.TrimSpace(agent))
 	switch {
+	case strings.HasPrefix(low, "leader"), strings.HasPrefix(low, "lead-"):
+		return boardRoleSpec{Role: "leader", Area: "all", Room: "general", Summary: "Orchestrate queue, monitor CI/PRs, and unblock agents."}
 	case strings.HasPrefix(low, "fe-"), strings.HasPrefix(low, "ui-"):
-		return "ui"
+		return boardRoleSpec{Role: "fe", Area: "ui", Room: "ui", Summary: "Frontend engineer: UI modules, checks, tests, and builds."}
 	case strings.HasPrefix(low, "be-"), strings.HasPrefix(low, "rs-"), strings.HasPrefix(low, "rust-"):
-		return "rust"
+		return boardRoleSpec{Role: "be", Area: "rust", Room: "rust", Summary: "Backend/Rust engineer: core crates and verification."}
 	case strings.HasPrefix(low, "qa-"), strings.HasPrefix(low, "ci-"):
-		return "qa"
+		return boardRoleSpec{Role: "qa", Area: "qa", Room: "ci", Summary: "CI & review fixer: watch open PRs for red CI or comments."}
 	case strings.HasPrefix(low, "rev-"), strings.HasPrefix(low, "review-"):
-		return "review"
+		return boardRoleSpec{Role: "rev", Area: "review", Room: "ci", Summary: "Read-only diff reviewer: audit PRs and post checklists."}
 	case strings.HasPrefix(low, "feat-"):
-		return "feat"
+		return boardRoleSpec{Role: "feat", Area: "feat", Room: "general", Summary: "Feature/issue closer: deliver atomic feature PRs."}
 	case strings.HasPrefix(low, "perf-"), strings.HasPrefix(low, "bench-"):
-		return "perf"
+		return boardRoleSpec{Role: "perf", Area: "perf", Room: "general", Summary: "Performance runner: measure before/after benchmarks."}
 	case strings.HasPrefix(low, "ops-"):
-		return "ops"
+		return boardRoleSpec{Role: "ops", Area: "ops", Room: "general", Summary: "Housekeeper: clean orphan worktrees and reap stale locks."}
 	default:
-		return "all"
+		return boardRoleSpec{Role: "worker", Area: "all", Room: "general", Summary: "General agent worker."}
 	}
+}
+
+func inferBoardArea(agent string) string {
+	return inferBoardRole(agent).Area
+}
+
+func filterBoardInbox(events []boardEvent, agent, room string, limit int) []boardEvent {
+	if limit <= 0 {
+		limit = 20
+	}
+	lowAgent := strings.ToLower(strings.TrimSpace(agent))
+	mention := "@" + lowAgent
+	lowRoom := strings.ToLower(strings.TrimSpace(room))
+	var out []boardEvent
+	for _, ev := range events {
+		evRoom := strings.ToLower(ev.Room)
+		evTo := strings.ToLower(strings.TrimSpace(ev.To))
+		evMsg := strings.ToLower(ev.Msg)
+		isDM := lowAgent != "" && (evTo == lowAgent || strings.Contains(evMsg, mention))
+		isRoom := evRoom == "general" || (lowRoom != "" && evRoom == lowRoom)
+		if isDM || isRoom {
+			out = append(out, ev)
+		}
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out
+}
+
+func buildBoardWho(tasks []boardTask) []map[string]any {
+	now := time.Now().UTC()
+	var active []map[string]any
+	for _, t := range tasks {
+		if t.Status != "claimed" {
+			continue
+		}
+		hbStr := t.Heartbeat
+		if hbStr == "" {
+			hbStr = t.UpdatedAt
+		}
+		ageMin := -1
+		if hb, err := time.Parse(time.RFC3339, hbStr); err == nil {
+			ageMin = int(now.Sub(hb).Minutes())
+		}
+		active = append(active, map[string]any{
+			"agent":       t.Agent,
+			"task":        t.Task,
+			"area":        t.Area,
+			"branch":      t.Branch,
+			"heartbeatAt": hbStr,
+			"ageMin":      ageMin,
+		})
+	}
+	return active
+}
+
+func boardCounts(tasks []boardTask) map[string]int {
+	counts := map[string]int{"pending": 0, "claimed": 0, "done": 0, "failed": 0}
+	for _, t := range tasks {
+		counts[t.Status]++
+	}
+	return counts
 }
 
 func (r *Registry) boardTools() []ToolDef {
@@ -164,7 +236,7 @@ func (r *Registry) boardTools() []ToolDef {
 				"properties": map[string]any{
 					"action": map[string]any{
 						"type": "string",
-						"enum": []string{"status", "enqueue", "next", "done", "fail", "ping", "say", "reap"},
+						"enum": []string{"status", "join", "inbox", "who", "health", "skills", "archive", "enqueue", "next", "done", "fail", "ping", "say", "reap"},
 					},
 					"agent":     map[string]any{"type": "string"},
 					"task":      map[string]any{"type": "string"},
@@ -175,10 +247,13 @@ func (r *Registry) boardTools() []ToolDef {
 					"pr":        map[string]any{"type": "string"},
 					"room":      map[string]any{"type": "string"},
 					"to":        map[string]any{"type": "string"},
+					"topic":     map[string]any{"type": "string"},
+					"keep":      map[string]any{"type": "integer"},
 					"priority":  map[string]any{"type": "integer"},
 					"wait_sec":  map[string]any{"type": "integer"},
 					"stale_min": map[string]any{"type": "integer"},
 					"requeue":   map[string]any{"type": "boolean"},
+					"dry_run":   map[string]any{"type": "boolean"},
 					"limit":     map[string]any{"type": "integer"},
 				},
 				"required": []string{"action"},
@@ -196,10 +271,13 @@ func (r *Registry) boardTools() []ToolDef {
 					PR       string `json:"pr"`
 					Room     string `json:"room"`
 					To       string `json:"to"`
+					Topic    string `json:"topic"`
+					Keep     int    `json:"keep"`
 					Priority int    `json:"priority"`
 					WaitSec  int    `json:"wait_sec"`
 					StaleMin int    `json:"stale_min"`
 					Requeue  bool   `json:"requeue"`
+					DryRun   bool   `json:"dry_run"`
 					Limit    int    `json:"limit"`
 				}](raw)
 				if err != nil {
@@ -234,19 +312,25 @@ func (r *Registry) boardTools() []ToolDef {
 						area = inferBoardArea(agent)
 					}
 					for {
-						boardMu.Lock()
-						st, err := loadBoardState(path)
-						if err != nil {
-							boardMu.Unlock()
-							return "", err
-						}
-						var candidates []int
-						for i, t := range st.Tasks {
-							if t.Status == "pending" && (area == "all" || t.Area == area) {
-								candidates = append(candidates, i)
+						var picked boardTask
+						var found bool
+						if err := withBoardLock(path, func() error {
+							st, err := loadBoardState(path)
+							if err != nil {
+								return err
 							}
-						}
-						if len(candidates) > 0 {
+							var candidates []int
+							for i, t := range st.Tasks {
+								if t.Status == "pending" && (area == "all" || t.Area == area) {
+									if findBranchConflict(st.Tasks, t.Branch, t.Task) != "" {
+										continue
+									}
+									candidates = append(candidates, i)
+								}
+							}
+							if len(candidates) == 0 {
+								return nil
+							}
 							sort.Slice(candidates, func(i, j int) bool {
 								ti, tj := st.Tasks[candidates[i]], st.Tasks[candidates[j]]
 								if ti.Priority != tj.Priority {
@@ -268,18 +352,21 @@ func (r *Registry) boardTools() []ToolDef {
 								Msg: "Pulled " + st.Tasks[idx].Task,
 							})
 							if err := saveBoardState(path, st); err != nil {
-								boardMu.Unlock()
-								return "", err
+								return err
 							}
-							picked := st.Tasks[idx]
-							boardMu.Unlock()
+							picked = st.Tasks[idx]
+							found = true
+							return nil
+						}); err != nil {
+							return "", err
+						}
+						if found {
 							out, _ := json.MarshalIndent(map[string]any{
 								"status": "claimed",
 								"task":   picked,
 							}, "", "  ")
 							return string(out), nil
 						}
-						boardMu.Unlock()
 						if time.Now().After(deadline) {
 							out, _ := json.Marshal(map[string]any{
 								"status":     "empty",
@@ -296,185 +383,284 @@ func (r *Registry) boardTools() []ToolDef {
 					}
 				}
 
-				boardMu.Lock()
-				defer boardMu.Unlock()
-				st, err := loadBoardState(path)
+				var result string
+				err = withBoardLock(path, func() error {
+					st, err := loadBoardState(path)
+					if err != nil {
+						return err
+					}
+
+					switch action {
+					case "status":
+						limit := a.Limit
+						if limit <= 0 {
+							limit = 15
+						}
+						events := st.Events
+						if len(events) > limit {
+							events = events[len(events)-limit:]
+						}
+						out, _ := json.MarshalIndent(map[string]any{
+							"workspace": ws.Name,
+							"counts":    boardCounts(st.Tasks),
+							"who":       buildBoardWho(st.Tasks),
+							"tasks":     st.Tasks,
+							"events":    events,
+						}, "", "  ")
+						result = string(out)
+						return nil
+
+					case "join":
+						role := inferBoardRole(agent)
+						room := strings.TrimSpace(a.Room)
+						if room == "" {
+							room = role.Room
+						}
+						st.Events = append(st.Events, boardEvent{
+							TS: now, Agent: agent, Room: room, Tag: "join",
+							Msg: fmt.Sprintf("%s joined (%s)", agent, role.Role),
+						})
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.MarshalIndent(map[string]any{
+							"workspace": ws.Name,
+							"agent":     agent,
+							"role":      role,
+							"counts":    boardCounts(st.Tasks),
+							"who":       buildBoardWho(st.Tasks),
+							"inbox":     filterBoardInbox(st.Events, agent, room, a.Limit),
+						}, "", "  ")
+						result = string(out)
+						return nil
+
+					case "inbox":
+						role := inferBoardRole(agent)
+						room := strings.TrimSpace(a.Room)
+						if room == "" {
+							room = role.Room
+						}
+						out, _ := json.MarshalIndent(map[string]any{
+							"agent":  agent,
+							"room":   room,
+							"events": filterBoardInbox(st.Events, agent, room, a.Limit),
+						}, "", "  ")
+						result = string(out)
+						return nil
+
+					case "who":
+						out, _ := json.MarshalIndent(map[string]any{
+							"workspace": ws.Name,
+							"active":    buildBoardWho(st.Tasks),
+						}, "", "  ")
+						result = string(out)
+						return nil
+
+					case "health":
+						h := buildBoardHealth(st.Tasks, a.StaleMin)
+						h["workspace"] = ws.Name
+						out, _ := json.MarshalIndent(h, "", "  ")
+						result = string(out)
+						return nil
+
+					case "skills":
+						out, _ := json.MarshalIndent(map[string]any{
+							"topic":  a.Topic,
+							"skills": lookupBoardSkills(a.Topic),
+						}, "", "  ")
+						result = string(out)
+						return nil
+
+					case "archive":
+						keep := a.Keep
+						if keep <= 0 {
+							keep = defaultKeepDone
+						}
+						remaining, archivedCount, err := archiveDoneTasks(path, st.Tasks, keep)
+						if err != nil {
+							return err
+						}
+						if archivedCount > 0 {
+							st.Tasks = remaining
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "archive",
+								Msg: fmt.Sprintf("Archived %d done tasks (kept %d)", archivedCount, keep),
+							})
+							if err := saveBoardState(path, st); err != nil {
+								return err
+							}
+						}
+						out, _ := json.Marshal(map[string]any{
+							"archived": archivedCount,
+							"kept":     keep,
+							"archive":  boardArchivePath(path),
+						})
+						result = string(out)
+						return nil
+
+					case "enqueue":
+						tid := sanitizeBoardName(a.Task)
+						if strings.TrimSpace(a.Task) == "" {
+							return fmt.Errorf("task is required for enqueue")
+						}
+						for _, t := range st.Tasks {
+							if t.Task == tid {
+								return fmt.Errorf("task %q already exists", tid)
+							}
+						}
+						prio := a.Priority
+						if prio == 0 {
+							prio = 50
+						}
+						area := strings.TrimSpace(a.Area)
+						if area == "" {
+							area = "general"
+						}
+						t := boardTask{
+							Task: tid, Area: area, Branch: a.Branch, File: a.File, Note: a.Note,
+							Priority: prio, Status: "pending", CreatedAt: now, UpdatedAt: now,
+						}
+						st.Tasks = append(st.Tasks, t)
+						st.Events = append(st.Events, boardEvent{
+							TS: now, Agent: agent, Room: area, Tag: "enqueue", Msg: "Queued " + tid,
+						})
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.Marshal(t)
+						result = string(out)
+						return nil
+
+					case "done", "fail":
+						tid := sanitizeBoardName(a.Task)
+						found := -1
+						for i, t := range st.Tasks {
+							if t.Task == tid {
+								found = i
+								break
+							}
+						}
+						if found < 0 {
+							return fmt.Errorf("task %q not found", tid)
+						}
+						if st.Tasks[found].Agent != "" && st.Tasks[found].Agent != agent {
+							return fmt.Errorf("task %q is owned by %q, not %q", tid, st.Tasks[found].Agent, agent)
+						}
+						newStatus := "done"
+						if action == "fail" {
+							if a.Requeue {
+								newStatus = "pending"
+								st.Tasks[found].Agent = ""
+							} else {
+								newStatus = "failed"
+							}
+						}
+						st.Tasks[found].Status = newStatus
+						st.Tasks[found].UpdatedAt = now
+						if a.PR != "" {
+							st.Tasks[found].PR = strings.TrimPrefix(strings.TrimSpace(a.PR), "#")
+						}
+						if a.Note != "" {
+							st.Tasks[found].Result = a.Note
+						}
+						st.Events = append(st.Events, boardEvent{
+							TS: now, Agent: agent, Room: "general", Tag: newStatus,
+							Msg: strings.ToUpper(newStatus) + " " + tid + " " + a.Note,
+						})
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.Marshal(st.Tasks[found])
+						result = string(out)
+						return nil
+
+					case "ping":
+						var updated []string
+						for i := range st.Tasks {
+							if st.Tasks[i].Status == "claimed" && st.Tasks[i].Agent == agent {
+								if a.Task == "" || st.Tasks[i].Task == sanitizeBoardName(a.Task) {
+									st.Tasks[i].Heartbeat = now
+									st.Tasks[i].UpdatedAt = now
+									updated = append(updated, st.Tasks[i].Task)
+								}
+							}
+						}
+						if a.Note != "" {
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "ping", Msg: a.Note,
+							})
+						}
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.Marshal(map[string]any{"agent": agent, "updated": updated, "ts": now})
+						result = string(out)
+						return nil
+
+					case "say":
+						room := strings.TrimSpace(a.Room)
+						if room == "" {
+							room = "general"
+						}
+						ev := boardEvent{TS: now, Agent: agent, Room: room, Tag: "chat", To: a.To, Msg: a.Note}
+						st.Events = append(st.Events, ev)
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.Marshal(ev)
+						result = string(out)
+						return nil
+
+					case "reap":
+						staleMin := a.StaleMin
+						if staleMin <= 0 {
+							staleMin = 45
+						}
+						cutoff := time.Now().UTC().Add(-time.Duration(staleMin) * time.Minute)
+						var reaped []string
+						for i := range st.Tasks {
+							if st.Tasks[i].Status != "claimed" {
+								continue
+							}
+							hbStr := st.Tasks[i].Heartbeat
+							if hbStr == "" {
+								hbStr = st.Tasks[i].UpdatedAt
+							}
+							hb, err := time.Parse(time.RFC3339, hbStr)
+							if err != nil || !hb.Before(cutoff) {
+								continue
+							}
+							reaped = append(reaped, st.Tasks[i].Task)
+							if a.DryRun {
+								continue
+							}
+							prev := st.Tasks[i].Agent
+							st.Tasks[i].Status = "pending"
+							st.Tasks[i].Agent = ""
+							st.Tasks[i].UpdatedAt = now
+							st.Tasks[i].Result = fmt.Sprintf("reaped stale lock from %s", prev)
+						}
+						if !a.DryRun && len(reaped) > 0 {
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "reap",
+								Msg: "Reaped stale tasks: " + strings.Join(reaped, ", "),
+							})
+							if err := saveBoardState(path, st); err != nil {
+								return err
+							}
+						}
+						out, _ := json.Marshal(map[string]any{"reaped": reaped, "stale_min": staleMin, "dry_run": a.DryRun})
+						result = string(out)
+						return nil
+
+					default:
+						return fmt.Errorf("unknown board action %q", a.Action)
+					}
+				})
 				if err != nil {
 					return "", err
 				}
-
-				switch action {
-				case "status":
-					counts := map[string]int{"pending": 0, "claimed": 0, "done": 0, "failed": 0}
-					for _, t := range st.Tasks {
-						counts[t.Status]++
-					}
-					limit := a.Limit
-					if limit <= 0 {
-						limit = 15
-					}
-					events := st.Events
-					if len(events) > limit {
-						events = events[len(events)-limit:]
-					}
-					out, _ := json.MarshalIndent(map[string]any{
-						"workspace": ws.Name,
-						"counts":    counts,
-						"tasks":     st.Tasks,
-						"events":    events,
-					}, "", "  ")
-					return string(out), nil
-
-				case "enqueue":
-					tid := sanitizeBoardName(a.Task)
-					if strings.TrimSpace(a.Task) == "" {
-						return "", fmt.Errorf("task is required for enqueue")
-					}
-					for _, t := range st.Tasks {
-						if t.Task == tid {
-							return "", fmt.Errorf("task %q already exists", tid)
-						}
-					}
-					prio := a.Priority
-					if prio == 0 {
-						prio = 50
-					}
-					area := strings.TrimSpace(a.Area)
-					if area == "" {
-						area = "general"
-					}
-					t := boardTask{
-						Task: tid, Area: area, Branch: a.Branch, File: a.File, Note: a.Note,
-						Priority: prio, Status: "pending", CreatedAt: now, UpdatedAt: now,
-					}
-					st.Tasks = append(st.Tasks, t)
-					st.Events = append(st.Events, boardEvent{
-						TS: now, Agent: agent, Room: area, Tag: "enqueue", Msg: "Queued " + tid,
-					})
-					if err := saveBoardState(path, st); err != nil {
-						return "", err
-					}
-					out, _ := json.Marshal(t)
-					return string(out), nil
-
-				case "done", "fail":
-					tid := sanitizeBoardName(a.Task)
-					found := -1
-					for i, t := range st.Tasks {
-						if t.Task == tid {
-							found = i
-							break
-						}
-					}
-					if found < 0 {
-						return "", fmt.Errorf("task %q not found", tid)
-					}
-					if st.Tasks[found].Agent != "" && st.Tasks[found].Agent != agent {
-						return "", fmt.Errorf("task %q is owned by %q, not %q", tid, st.Tasks[found].Agent, agent)
-					}
-					newStatus := "done"
-					if action == "fail" {
-						if a.Requeue {
-							newStatus = "pending"
-							st.Tasks[found].Agent = ""
-						} else {
-							newStatus = "failed"
-						}
-					}
-					st.Tasks[found].Status = newStatus
-					st.Tasks[found].UpdatedAt = now
-					if a.PR != "" {
-						st.Tasks[found].PR = strings.TrimPrefix(strings.TrimSpace(a.PR), "#")
-					}
-					if a.Note != "" {
-						st.Tasks[found].Result = a.Note
-					}
-					st.Events = append(st.Events, boardEvent{
-						TS: now, Agent: agent, Room: "general", Tag: newStatus,
-						Msg: strings.ToUpper(newStatus) + " " + tid + " " + a.Note,
-					})
-					if err := saveBoardState(path, st); err != nil {
-						return "", err
-					}
-					out, _ := json.Marshal(st.Tasks[found])
-					return string(out), nil
-
-				case "ping":
-					var updated []string
-					for i := range st.Tasks {
-						if st.Tasks[i].Status == "claimed" && st.Tasks[i].Agent == agent {
-							if a.Task == "" || st.Tasks[i].Task == sanitizeBoardName(a.Task) {
-								st.Tasks[i].Heartbeat = now
-								st.Tasks[i].UpdatedAt = now
-								updated = append(updated, st.Tasks[i].Task)
-							}
-						}
-					}
-					if a.Note != "" {
-						st.Events = append(st.Events, boardEvent{
-							TS: now, Agent: agent, Room: "general", Tag: "ping", Msg: a.Note,
-						})
-					}
-					if err := saveBoardState(path, st); err != nil {
-						return "", err
-					}
-					out, _ := json.Marshal(map[string]any{"agent": agent, "updated": updated, "ts": now})
-					return string(out), nil
-
-				case "say":
-					room := strings.TrimSpace(a.Room)
-					if room == "" {
-						room = "general"
-					}
-					ev := boardEvent{TS: now, Agent: agent, Room: room, Tag: "chat", To: a.To, Msg: a.Note}
-					st.Events = append(st.Events, ev)
-					if err := saveBoardState(path, st); err != nil {
-						return "", err
-					}
-					out, _ := json.Marshal(ev)
-					return string(out), nil
-
-				case "reap":
-					staleMin := a.StaleMin
-					if staleMin <= 0 {
-						staleMin = 45
-					}
-					cutoff := time.Now().UTC().Add(-time.Duration(staleMin) * time.Minute)
-					var reaped []string
-					for i := range st.Tasks {
-						if st.Tasks[i].Status != "claimed" {
-							continue
-						}
-						hbStr := st.Tasks[i].Heartbeat
-						if hbStr == "" {
-							hbStr = st.Tasks[i].UpdatedAt
-						}
-						hb, err := time.Parse(time.RFC3339, hbStr)
-						if err != nil || !hb.Before(cutoff) {
-							continue
-						}
-						prev := st.Tasks[i].Agent
-						st.Tasks[i].Status = "pending"
-						st.Tasks[i].Agent = ""
-						st.Tasks[i].UpdatedAt = now
-						st.Tasks[i].Result = fmt.Sprintf("reaped stale lock from %s", prev)
-						reaped = append(reaped, st.Tasks[i].Task)
-					}
-					if len(reaped) > 0 {
-						st.Events = append(st.Events, boardEvent{
-							TS: now, Agent: agent, Room: "general", Tag: "reap",
-							Msg: "Reaped stale tasks: " + strings.Join(reaped, ", "),
-						})
-						if err := saveBoardState(path, st); err != nil {
-							return "", err
-						}
-					}
-					out, _ := json.Marshal(map[string]any{"reaped": reaped, "stale_min": staleMin})
-					return string(out), nil
-
-				default:
-					return "", fmt.Errorf("unknown board action %q", a.Action)
-				}
+				return result, nil
 			},
 		},
 	}

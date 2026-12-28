@@ -43,3 +43,85 @@ func TestBoardQueueLifecycle(t *testing.T) {
 		t.Fatalf("unexpected board status: %s", st)
 	}
 }
+
+func TestBoardJoinInboxWho(t *testing.T) {
+	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	reg, _, _ := newTestRegistry(t)
+	call := func(payload map[string]any) string {
+		t.Helper()
+		raw, _ := json.Marshal(payload)
+		out, err := reg.Call(context.Background(), "board", raw)
+		if err != nil {
+			t.Fatalf("board %v failed: %v", payload["action"], err)
+		}
+		return out
+	}
+
+	call(map[string]any{"action": "enqueue", "task": "ui-header", "area": "ui", "priority": 10})
+	call(map[string]any{"action": "next", "agent": "fe-1", "wait_sec": 0})
+	call(map[string]any{"action": "say", "agent": "leader", "room": "rust", "to": "fe-1", "note": "sync with @fe-1"})
+	call(map[string]any{"action": "say", "agent": "be-1", "room": "rust", "note": "cargo clippy green"})
+
+	joined := call(map[string]any{"action": "join", "agent": "fe-1"})
+	if !strings.Contains(joined, `"role": "fe"`) || !strings.Contains(joined, "ui-header") {
+		t.Fatalf("unexpected join output: %s", joined)
+	}
+
+	who := call(map[string]any{"action": "who"})
+	if !strings.Contains(who, "fe-1") || !strings.Contains(who, "ui-header") {
+		t.Fatalf("unexpected who output: %s", who)
+	}
+
+	inbox := call(map[string]any{"action": "inbox", "agent": "fe-1"})
+	if !strings.Contains(inbox, "sync with @fe-1") {
+		t.Fatalf("expected DM in fe-1 inbox, got: %s", inbox)
+	}
+	if strings.Contains(inbox, "cargo clippy green") {
+		t.Fatalf("did not expect unrelated rust room message in fe-1 inbox, got: %s", inbox)
+	}
+}
+
+func TestBoardHealthSkillsArchiveAndBranchConflict(t *testing.T) {
+	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	reg, _, _ := newTestRegistry(t)
+	call := func(payload map[string]any) string {
+		t.Helper()
+		raw, _ := json.Marshal(payload)
+		out, err := reg.Call(context.Background(), "board", raw)
+		if err != nil {
+			t.Fatalf("board %v failed: %v", payload["action"], err)
+		}
+		return out
+	}
+
+	// Branch conflict: fe-1 claims t1 on feat/shared; fe-2 must skip t2 on same branch.
+	call(map[string]any{"action": "enqueue", "task": "t1", "area": "ui", "branch": "feat/shared", "priority": 1})
+	call(map[string]any{"action": "enqueue", "task": "t2", "area": "ui", "branch": "feat/shared", "priority": 2})
+	picked1 := call(map[string]any{"action": "next", "agent": "fe-1", "wait_sec": 0})
+	if !strings.Contains(picked1, `"t1"`) {
+		t.Fatalf("expected fe-1 to claim t1, got: %s", picked1)
+	}
+	picked2 := call(map[string]any{"action": "next", "agent": "fe-2", "wait_sec": 0})
+	if !strings.Contains(picked2, `"empty"`) {
+		t.Fatalf("expected fe-2 to skip conflicting branch and get empty, got: %s", picked2)
+	}
+
+	// Health & skills.
+	health := call(map[string]any{"action": "health"})
+	if !strings.Contains(health, `"claimed": 1`) || !strings.Contains(health, `"t1"`) {
+		t.Fatalf("unexpected health output: %s", health)
+	}
+	skills := call(map[string]any{"action": "skills", "topic": "rust"})
+	if !strings.Contains(skills, "clippy") {
+		t.Fatalf("unexpected skills output: %s", skills)
+	}
+
+	// Done + archive keeping 1.
+	call(map[string]any{"action": "done", "agent": "fe-1", "task": "t1"})
+	call(map[string]any{"action": "next", "agent": "fe-2", "wait_sec": 0})
+	call(map[string]any{"action": "done", "agent": "fe-2", "task": "t2"})
+	arch := call(map[string]any{"action": "archive", "keep": 1})
+	if !strings.Contains(arch, `"archived":1`) {
+		t.Fatalf("expected 1 archived task, got: %s", arch)
+	}
+}
