@@ -215,6 +215,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAgentLinksGenerate(w, r)
 	case r.Method == http.MethodPost && path == "/api/agent-links/revoke":
 		s.handleAgentLinksRevoke(w, r)
+	case r.Method == http.MethodPost && path == "/api/gemini/send":
+		s.handleGeminiSend(w, r)
 
 	case r.Method == http.MethodPost && path == "/call":
 		s.handleConvenienceCall(w, r)

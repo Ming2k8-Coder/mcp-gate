@@ -377,6 +377,17 @@
       </div>
 
       <div class="card">
+        <h3><span>Send to Gemini Web</span></h3>
+        <div class="row">
+          <input type="text" id="gemConvIdInput" placeholder="Conv ID (e.g. 9ca34848a82a95da for Leader)" style="max-width:260px">
+          <input type="text" id="gemPromptInput" placeholder="Prompt or command...">
+          <button id="gemSendBtn" class="primary" type="button">Send</button>
+          <button id="gemResumeBtn" type="button">Resume</button>
+        </div>
+        <div class="err-msg" id="gemSendOut"></div>
+      </div>
+
+      <div class="card">
         <h3><span>Board Queue</span><span class="pill" id="swBoardPill">0 tasks</span></h3>
         <div class="table-wrap">
           <table>

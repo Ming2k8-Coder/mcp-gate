@@ -31,6 +31,11 @@ func normalizeConvID(id string) string {
 	return "c_" + id
 }
 
+// SendGeminiMessage is the exported wrapper around sendGeminiMessage.
+func SendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, prompt string) (string, error) {
+	return sendGeminiMessage(ctx, client, baseURL, cookiePath, convID, prompt)
+}
+
 // sendGeminiMessage posts a prompt directly into a Gemini Web conversation via
 // StreamGenerate using the scoped cookie jar from loadCookieHeader.
 // Cookie values and XSRF tokens are never included in returned errors.

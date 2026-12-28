@@ -1205,3 +1205,39 @@
 
   loadLinks();
 })();
+
+// --- Send to Gemini Web (with quick Resume button) ---
+(function initGeminiSend() {
+  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
+  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+  const out = document.getElementById('gemSendOut');
+
+  async function sendPrompt(promptText) {
+    const convId = (document.getElementById('gemConvIdInput')?.value || '').trim();
+    const prompt = (promptText || document.getElementById('gemPromptInput')?.value || '').trim();
+    if (!prompt) return;
+    if (out) { out.style.color = ''; out.textContent = 'Sending...'; }
+    try {
+      const res = await fetch('/api/gemini/send', {
+        method: 'POST', headers,
+        body: JSON.stringify({ convId, prompt })
+      });
+      const data = await res.json();
+      if (out) {
+        if (res.ok && data.ok) {
+          out.style.color = '#16a34a';
+          out.textContent = `Sent (${data.bytes} bytes)`;
+        } else {
+          out.style.color = '#dc2626';
+          out.textContent = data.error || 'Failed to send';
+        }
+      }
+    } catch (err) {
+      if (out) { out.style.color = '#dc2626'; out.textContent = String(err); }
+    }
+  }
+
+  document.getElementById('gemSendBtn')?.addEventListener('click', () => sendPrompt());
+  document.getElementById('gemResumeBtn')?.addEventListener('click', () => sendPrompt('Resume your current board task and continue from your last checkpoint.'));
+})();
