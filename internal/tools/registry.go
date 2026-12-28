@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"mcp-gate/internal/security"
 )
 
 type (
@@ -461,6 +463,18 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		err := errors.New("set_project is disabled while folder jail is on; switch projects in the mcp-gate dashboard")
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
+	}
+	if id, ok := security.AgentIdentityFromContext(ctx); ok {
+		if tool.Write && id.ReadOnly {
+			err := fmt.Errorf("agent token %q is read-only", id.ID)
+			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+			return "", err
+		}
+		if tool.Shell && !id.AllowShell {
+			err := fmt.Errorf("shell is disabled for agent token %q", id.ID)
+			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+			return "", err
+		}
 	}
 	if tool.Write && snap.ReadOnly {
 		err := errors.New("server is in read-only mode")
