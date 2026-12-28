@@ -319,3 +319,88 @@ func TestConfigPersistenceAndFailSafeDefaults(t *testing.T) {
 		t.Fatalf("expected 400 when cloudflareTunnel set without publicUrl, got %d: %s", recBad.Code, recBad.Body.String())
 	}
 }
+
+func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	h := srv.Handler()
+	skillsDir := t.TempDir()
+	tddPath := skillsDir + "/tdd"
+	if err := osMkdirAndWrite(tddPath+"/SKILL.md", "---\nname: tdd\ndescription: Red green loop\n---\n# TDD Body\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := osMkdirAndWrite(tddPath+"/references/notes.md", "ref note"); err != nil {
+		t.Fatal(err)
+	}
+	if err := osMkdirAndWrite(tddPath+"/SKILL.md.backup", "hidden"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add skillsDir via local-admin API
+	addBody := `{"path":` + `"` + strings.ReplaceAll(skillsDir, `\`, `\\`) + `"` + `}`
+	reqAdd := httptest.NewRequest(http.MethodPost, "/api/skills-dirs", strings.NewReader(addBody))
+	reqAdd.Host = "127.0.0.1:9494"
+	reqAdd.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqAdd.Header.Set("Content-Type", "application/json")
+	recAdd := httptest.NewRecorder()
+	h.ServeHTTP(recAdd, reqAdd)
+	if recAdd.Code != http.StatusOK {
+		t.Fatalf("expected 200 adding skillsDir, got %d: %s", recAdd.Code, recAdd.Body.String())
+	}
+
+	callMCP := func(payload string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(payload))
+		req.Host = "127.0.0.1:9494"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	// initialize advertises tools, resources, prompts
+	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) {
+		t.Fatalf("expected resources & prompts capabilities: %s", initOut)
+	}
+
+	// resources/list & resources/read
+	rList := callMCP(`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`)
+	if !strings.Contains(rList, `"skill://tdd/SKILL.md"`) {
+		t.Fatalf("expected skill://tdd/SKILL.md in resources/list: %s", rList)
+	}
+	rRead := callMCP(`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"skill://tdd/references/notes.md"}}`)
+	if !strings.Contains(rRead, "ref note") {
+		t.Fatalf("expected ref note in resources/read: %s", rRead)
+	}
+	rBad := callMCP(`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"skill://tdd/SKILL.md.backup"}}`)
+	if !strings.Contains(rBad, `"error"`) {
+		t.Fatalf("expected error reading backup resource: %s", rBad)
+	}
+
+	// prompts/list & prompts/get
+	pList := callMCP(`{"jsonrpc":"2.0","id":5,"method":"prompts/list"}`)
+	if !strings.Contains(pList, `"tdd"`) {
+		t.Fatalf("expected tdd in prompts/list: %s", pList)
+	}
+	pGet := callMCP(`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"tdd","arguments":{"task":"fix auth"}}}`)
+	if !strings.Contains(pGet, "TDD Body") || !strings.Contains(pGet, "fix auth") {
+		t.Fatalf("unexpected prompts/get response: %s", pGet)
+	}
+
+	// Remove skillsDir via local-admin API
+	reqRm := httptest.NewRequest(http.MethodPost, "/api/skills-dirs/remove", strings.NewReader(addBody))
+	reqRm.Host = "127.0.0.1:9494"
+	reqRm.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqRm.Header.Set("Content-Type", "application/json")
+	recRm := httptest.NewRecorder()
+	h.ServeHTTP(recRm, reqRm)
+	if recRm.Code != http.StatusOK || len(cfg.GetSkillsDirs()) != 0 {
+		t.Fatalf("expected 200 removing skillsDir, got %d: %s", recRm.Code, recRm.Body.String())
+	}
+}
+
+func osMkdirAndWrite(path, content string) error {
+	return config.WriteFileAtomic(path, []byte(content), 0o644)
+}

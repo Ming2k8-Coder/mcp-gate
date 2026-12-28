@@ -117,6 +117,20 @@
 
     <div class="card full">
       <h2>
+        <span>Skills Libraries (Read-Only)</span>
+        <span class="pill" id="skillsCountPill">0 skills</span>
+      </h2>
+      <div class="row">
+        <input type="text" id="skillsDirInput" placeholder="/path/to/skills (e.g. ~/.agents/skills)">
+        <button id="addSkillsDirBtn">Add</button>
+      </div>
+      <div class="err-msg" id="skillsMsg"></div>
+      <div class="ws-list" id="skillsDirsList"></div>
+      <div class="muted tip">Exposed globally via <code>list_skills</code> / <code>read_skill</code> tools and MCP <code>resources</code>/<code>prompts</code> (ignores <code>*.backup*</code> / <code>*.recovery*</code>; scripts are read-only).</div>
+    </div>
+
+    <div class="card full">
+      <h2>
         <span>Command Allowlist (comma or newline separated base names)</span>
         <button id="saveAllowlistBtn">Save Allowlist</button>
       </h2>

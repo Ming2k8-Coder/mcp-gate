@@ -28,6 +28,7 @@ type cliOptions struct {
 	SkipJail         bool
 	ProjectDir       string
 	Projects         []projectSpec
+	SkillsDirs       []string
 	ShowHelp         bool
 	ShowVersion      bool
 }
@@ -54,6 +55,7 @@ Arguments:
 Server options:
   -p, --port <port>         Local listen port on 127.0.0.1 (1-65535, default: 9494)
       --project <spec>      Register workspace (repeatable): name=/path or /path
+      --skills-dir <dir>    Add global read-only skills directory (repeatable)
       --tunnel <mode>       Tunnel mode: cloudflare | funnel | none
       --no-tunnel           Local only (shortcut for --tunnel none)
       --public-url <url>    Fixed HTTPS origin (e.g. https://mcp.ngxc.io.vn) for
@@ -194,6 +196,17 @@ func parseCLIWithEnv(args []string, getenv func(string) string) (cliOptions, err
 				return opts, err
 			}
 			opts.Projects = append(opts.Projects, spec)
+		case "--skills-dir":
+			val, next, err := nextValue(i, name, inline, hasInline)
+			if err != nil {
+				return opts, err
+			}
+			i = next
+			p := strings.TrimSpace(val)
+			if p == "" {
+				return opts, fmt.Errorf("flag --skills-dir requires a directory path")
+			}
+			opts.SkillsDirs = append(opts.SkillsDirs, p)
 		case "-t", "--token":
 			val, next, err := nextValue(i, name, inline, hasInline)
 			if err != nil {

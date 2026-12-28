@@ -52,6 +52,7 @@ type Persistent struct {
 	AllowedCommands  []string          `json:"allowedCommands,omitempty"`
 	RecentProjects   []string          `json:"recentProjects,omitempty"`
 	Workspaces       map[string]string `json:"workspaces,omitempty"`
+	SkillsDirs       []string          `json:"skillsDirs,omitempty"`
 }
 
 // State holds runtime configuration protected by a mutex for live updates.
@@ -76,6 +77,7 @@ type State struct {
 	RotateToken      bool
 	ProjectRoot      string
 	Workspaces       map[string]string
+	SkillsDirs       []string
 	ReadOnly         bool
 	ShellEnabled     bool
 	AllowRawShell    bool
@@ -91,6 +93,7 @@ type Snapshot struct {
 	Port             int
 	ProjectRoot      string
 	Workspaces       []Workspace
+	SkillsDirs       []string
 	RecentProjects   []string
 	ReadOnly         bool
 	ShellEnabled     bool
@@ -155,6 +158,11 @@ func NewState(homeDir string) (*State, error) {
 	}
 	if len(p.RecentProjects) > 0 {
 		s.Recents = dedupeStrings(p.RecentProjects, 10)
+	}
+	for _, rawDir := range p.SkillsDirs {
+		if abs, err := resolveExistingDir(rawDir); err == nil {
+			s.SkillsDirs = dedupeStrings(append(s.SkillsDirs, abs), 20)
+		}
 	}
 	for name, rawPath := range p.Workspaces {
 		if err := ValidateWorkspaceName(name); err != nil {
@@ -229,6 +237,7 @@ func (s *State) Snapshot() Snapshot {
 		Port:             s.Port,
 		ProjectRoot:      s.ProjectRoot,
 		Workspaces:       sortedWorkspacesLocked(s.Workspaces),
+		SkillsDirs:       slices.Clone(s.SkillsDirs),
 		RecentProjects:   slices.Clone(s.Recents),
 		ReadOnly:         s.ReadOnly,
 		ShellEnabled:     s.ShellEnabled,
@@ -277,6 +286,15 @@ func resolveExistingDir(p string) (string, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return "", errors.New("project path is empty")
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			if p == "~" {
+				p = h
+			} else {
+				p = filepath.Join(h, p[2:])
+			}
+		}
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -565,6 +583,53 @@ func (s *State) GetAllowedCommands() []string {
 	return slices.Clone(s.AllowedCmds)
 }
 
+func (s *State) GetSkillsDirs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.SkillsDirs)
+}
+
+func (s *State) AddSkillsDir(p string) (string, error) {
+	abs, err := resolveExistingDir(p)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.SkillsDirs = dedupeStrings(append(s.SkillsDirs, abs), 20)
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return abs, nil
+}
+
+func (s *State) RemoveSkillsDir(p string) error {
+	target := strings.TrimSpace(p)
+	if target == "" {
+		return errors.New("skills directory path is required")
+	}
+	if abs, err := filepath.Abs(target); err == nil {
+		target = abs
+		if realPath, rerr := filepath.EvalSymlinks(abs); rerr == nil {
+			target = realPath
+		}
+	}
+	s.mu.Lock()
+	idx := -1
+	for i, d := range s.SkillsDirs {
+		if d == target || d == strings.TrimSpace(p) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("skills directory not configured: %s", p)
+	}
+	s.SkillsDirs = append(s.SkillsDirs[:idx], s.SkillsDirs[idx+1:]...)
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return nil
+}
+
 func (s *State) loadPersistent() Persistent {
 	var p Persistent
 	raw, err := os.ReadFile(s.ConfigFile)
@@ -590,6 +655,7 @@ func (s *State) savePersistent() error {
 		AllowedCommands:  slices.Clone(s.AllowedCmds),
 		RecentProjects:   slices.Clone(s.Recents),
 		Workspaces:       wsCopy,
+		SkillsDirs:       slices.Clone(s.SkillsDirs),
 	}
 	s.mu.RUnlock()
 	data, err := json.MarshalIndent(p, "", "  ")

@@ -1,0 +1,369 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"mcp-gate/internal/security"
+)
+
+type SkillMeta struct {
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	Category        string `json:"category,omitempty"`
+	TriggerKeywords string `json:"triggerKeywords,omitempty"`
+	HasReferences   bool   `json:"hasReferences,omitempty"`
+	HasScripts      bool   `json:"hasScripts,omitempty"`
+	SourceDir       string `json:"sourceDir,omitempty"`
+	RootDir         string `json:"-"`
+}
+
+func isIgnoredSkillFile(rel string) bool {
+	slashed := filepath.ToSlash(rel)
+	for _, seg := range strings.Split(slashed, "/") {
+		lower := strings.ToLower(seg)
+		if seg == "" || seg == "." {
+			continue
+		}
+		switch lower {
+		case ".git", "node_modules", ".ds_store", "thumbs.db":
+			return true
+		}
+		if strings.Contains(lower, ".backup") ||
+			strings.Contains(lower, ".recovery") ||
+			strings.HasSuffix(lower, ".bak") ||
+			strings.HasSuffix(lower, ".tmp") ||
+			strings.HasSuffix(lower, ".swp") ||
+			strings.HasSuffix(lower, "~") {
+			return true
+		}
+	}
+	return false
+}
+
+func parseSkillFrontmatter(text, fallbackName string) SkillMeta {
+	meta := SkillMeta{Name: fallbackName}
+	normalized := strings.ReplaceAll(text, "\r\n", "\n")
+	if !strings.HasPrefix(normalized, "---\n") {
+		return meta
+	}
+	rest := normalized[4:]
+	end := strings.Index(rest, "\n---\n")
+	if end < 0 {
+		if strings.HasSuffix(rest, "\n---") {
+			end = len(rest) - 4
+		} else {
+			return meta
+		}
+	}
+	lines := strings.Split(rest[:end], "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			continue
+		}
+		colon := strings.IndexByte(line, ':')
+		if colon <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:colon])
+		val := strings.TrimSpace(line[colon+1:])
+		if val == "|" || val == ">" || val == "|-" || val == ">-" {
+			var parts []string
+			for i+1 < len(lines) && (lines[i+1] == "" || lines[i+1][0] == ' ' || lines[i+1][0] == '\t') {
+				i++
+				p := strings.TrimSpace(lines[i])
+				if p != "" {
+					parts = append(parts, p)
+				}
+			}
+			val = strings.Join(parts, " ")
+		} else {
+			val = trimYAMLQuotes(val)
+		}
+		switch key {
+		case "name":
+			if val != "" {
+				meta.Name = val
+			}
+		case "description":
+			meta.Description = val
+		case "category":
+			meta.Category = val
+		case "trigger_keywords":
+			meta.TriggerKeywords = val
+		}
+	}
+	return meta
+}
+
+func trimYAMLQuotes(s string) string {
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func (r *Registry) DiscoverSkills() []SkillMeta {
+	dirs := r.cfg.GetSkillsDirs()
+	if len(dirs) == 0 {
+		return []SkillMeta{}
+	}
+	seen := make(map[string]struct{})
+	out := make([]SkillMeta, 0)
+	for _, base := range dirs {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || isIgnoredSkillFile(e.Name()) {
+				continue
+			}
+			skillRoot := filepath.Join(base, e.Name())
+			skillMD := filepath.Join(skillRoot, "SKILL.md")
+			info, err := os.Stat(skillMD)
+			if err != nil || info.IsDir() || info.Size() > 2*1024*1024 {
+				continue
+			}
+			raw, err := os.ReadFile(skillMD)
+			if err != nil {
+				continue
+			}
+			meta := parseSkillFrontmatter(string(raw), e.Name())
+			meta.RootDir = skillRoot
+			meta.SourceDir = filepath.Base(base)
+			if _, dup := seen[meta.Name]; dup {
+				// First directory in skillsDirs wins on duplicate skill names.
+				continue
+			}
+			seen[meta.Name] = struct{}{}
+			meta.HasReferences, meta.HasScripts = scanSkillFlags(skillRoot)
+			out = append(out, meta)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+func scanSkillFlags(root string) (hasRefs, hasScripts bool) {
+	hasVisibleFile := func(dir string) bool {
+		found := false
+		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			rel, rerr := filepath.Rel(dir, path)
+			if rerr != nil || rel == "." {
+				return nil
+			}
+			if isIgnoredSkillFile(rel) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type().IsRegular() {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		return found
+	}
+	return hasVisibleFile(filepath.Join(root, "references")), hasVisibleFile(filepath.Join(root, "scripts"))
+}
+
+func (r *Registry) ListSkillFiles(meta SkillMeta, limit int) []string {
+	if limit <= 0 {
+		limit = 40
+	}
+	var files []string
+	_ = filepath.WalkDir(meta.RootDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, rerr := filepath.Rel(meta.RootDir, path)
+		if rerr != nil || rel == "." {
+			return nil
+		}
+		slashed := filepath.ToSlash(rel)
+		if isIgnoredSkillFile(slashed) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && slashed != "SKILL.md" {
+			files = append(files, slashed)
+			if len(files) >= limit {
+				return fs.SkipAll
+			}
+		}
+		return nil
+	})
+	sort.Strings(files)
+	return files
+}
+
+// ReadSkill safely reads SKILL.md (or a relative supporting file) inside a
+// configured skill directory. Always enforces the folder jail even when
+// --dangerously-skip-jail is enabled for workspaces.
+func (r *Registry) ReadSkill(name, relFile string) (string, SkillMeta, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", SkillMeta{}, "", errors.New("skill name is required")
+	}
+	var found *SkillMeta
+	for _, s := range r.DiscoverSkills() {
+		if s.Name == name {
+			cp := s
+			found = &cp
+			break
+		}
+	}
+	if found == nil {
+		return "", SkillMeta{}, "", fmt.Errorf("unknown skill %q (call list_skills to see available skills)", name)
+	}
+	target := strings.TrimSpace(relFile)
+	if target == "" {
+		target = "SKILL.md"
+	}
+	if isIgnoredSkillFile(target) {
+		return "", *found, "", fmt.Errorf("file %q is ignored (backup/recovery/temp file)", target)
+	}
+	// Strictly jailed inside skill root (skipJail = false).
+	abs, err := security.ResolveInProject(found.RootDir, target, false)
+	if err != nil {
+		return "", *found, "", fmt.Errorf("invalid skill file %q: %w", target, err)
+	}
+	rel := filepath.ToSlash(security.RelOf(found.RootDir, abs))
+	if isIgnoredSkillFile(rel) {
+		return "", *found, "", fmt.Errorf("file %q is ignored (backup/recovery/temp file)", rel)
+	}
+	text, err := readTextFile(abs)
+	if err != nil {
+		return "", *found, rel, err
+	}
+	return text, *found, rel, nil
+}
+
+func (r *Registry) skillTools() []ToolDef {
+	return []ToolDef{
+		{
+			Name:        "list_skills",
+			Description: "List available read-only agent skills from configured global skillsDirs (ignores *.backup* and *.recovery* files). Returns name, description, triggerKeywords, category, and whether references/scripts exist.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query":    map[string]any{"type": "string", "description": "Optional case-insensitive filter across name, description, category, and triggerKeywords."},
+					"category": map[string]any{"type": "string", "description": "Optional exact category filter."},
+				},
+			},
+			ReadOnly:    true,
+			NoWorkspace: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Query    string `json:"query"`
+					Category string `json:"category"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				all := r.DiscoverSkills()
+				q := strings.ToLower(strings.TrimSpace(a.Query))
+				cat := strings.ToLower(strings.TrimSpace(a.Category))
+				filtered := make([]SkillMeta, 0, len(all))
+				for _, s := range all {
+					if cat != "" && strings.ToLower(s.Category) != cat {
+						continue
+					}
+					if q != "" {
+						hay := strings.ToLower(s.Name + " " + s.Description + " " + s.Category + " " + s.TriggerKeywords)
+						if !strings.Contains(hay, q) {
+							continue
+						}
+					}
+					filtered = append(filtered, s)
+				}
+				resp := map[string]any{
+					"count":      len(filtered),
+					"total":      len(all),
+					"skillsDirs": len(r.cfg.GetSkillsDirs()),
+					"skills":     filtered,
+				}
+				if len(r.cfg.GetSkillsDirs()) == 0 {
+					resp["hint"] = "No skillsDirs configured. Add one in the mcp-gate dashboard or pass --skills-dir <path>."
+				}
+				out, _ := json.MarshalIndent(resp, "", "  ")
+				return string(out), nil
+			},
+		},
+		{
+			Name:        "read_skill",
+			Description: "Read a skill's SKILL.md (or a relative file under references/ or scripts/) from configured global skillsDirs. Strictly read-only and ignores *.backup*/*.recovery* files.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name":      map[string]any{"type": "string", "description": "Skill name returned by list_skills."},
+					"file":      map[string]any{"type": "string", "description": "Optional relative path inside the skill folder (default: SKILL.md)."},
+					"startLine": map[string]any{"type": "integer"},
+					"endLine":   map[string]any{"type": "integer"},
+					"maxChars":  map[string]any{"type": "integer"},
+				},
+				"required": []string{"name"},
+			},
+			ReadOnly:    true,
+			NoWorkspace: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Name      string `json:"name"`
+					File      string `json:"file"`
+					StartLine int    `json:"startLine"`
+					EndLine   int    `json:"endLine"`
+					MaxChars  int    `json:"maxChars"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				text, meta, rel, err := r.ReadSkill(a.Name, a.File)
+				if err != nil {
+					return "", err
+				}
+				budget := a.MaxChars
+				if budget <= 0 {
+					budget = 20000
+				}
+				if budget > MaxSliceBytes {
+					budget = MaxSliceBytes
+				}
+				var b strings.Builder
+				if a.StartLine > 0 || a.EndLine > 0 {
+					body, s, e, total := formatLines(text, a.StartLine, a.EndLine)
+					fmt.Fprintf(&b, "Skill: %s/%s (lines %d-%d of %d)\n\n%s", meta.Name, rel, s, e, total, body)
+				} else {
+					fmt.Fprintf(&b, "Skill: %s/%s\n\n%s", meta.Name, rel, text)
+				}
+				if rel == "SKILL.md" {
+					if files := r.ListSkillFiles(meta, 40); len(files) > 0 {
+						fmt.Fprintf(&b, "\n\n---\nSupporting files (call read_skill with file=...):\n- %s", strings.Join(files, "\n- "))
+					}
+				}
+				return truncateBytes(b.String(), budget), nil
+			},
+		},
+	}
+}

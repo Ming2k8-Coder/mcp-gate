@@ -61,6 +61,11 @@ func main() {
 	}
 
 	// Register project workspaces from --project flags, positional arg, persisted config, or cwd.
+	for _, d := range opts.SkillsDirs {
+		if _, err := cfg.AddSkillsDir(d); err != nil {
+			fatal(err)
+		}
+	}
 	for _, spec := range opts.Projects {
 		if _, err := cfg.AddWorkspace(spec.Name, spec.Path, true); err != nil {
 			fatal(err)
@@ -185,6 +190,9 @@ func main() {
 		for _, ws := range wsList {
 			fmt.Printf("  - %s: %s\n", ws.Name, ws.Path)
 		}
+	}
+	if sd := cfg.GetSkillsDirs(); len(sd) > 0 {
+		fmt.Printf("Skills:    %d dir(s)\n", len(sd))
 	}
 	fmt.Printf("Dashboard: %s\n", dashURL)
 	fmt.Printf("Config:    %s\n", cfg.ConfigFile)

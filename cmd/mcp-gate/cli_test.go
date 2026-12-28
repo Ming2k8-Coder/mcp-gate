@@ -111,9 +111,16 @@ func TestParseCLIProjectFlags(t *testing.T) {
 	if opts.Projects[1].Name != "" || opts.Projects[1].Path != "./web" {
 		t.Fatalf("unexpected project[1]: %+v", opts.Projects[1])
 	}
-	for _, bad := range [][]string{{"--project"}, {"--project", "api="}, {"--project", "=./api"}} {
+	for _, bad := range [][]string{{"--project"}, {"--project", "api="}, {"--project", "=./api"}, {"--skills-dir"}} {
 		if _, err := parseCLI(bad); err == nil {
 			t.Fatalf("expected error for %v", bad)
 		}
+	}
+	sOpts, err := parseCLI([]string{"--skills-dir", "~/skills-a", "--skills-dir=/opt/skills-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sOpts.SkillsDirs) != 2 || sOpts.SkillsDirs[0] != "~/skills-a" || sOpts.SkillsDirs[1] != "/opt/skills-b" {
+		t.Fatalf("unexpected SkillsDirs: %+v", sOpts.SkillsDirs)
 	}
 }

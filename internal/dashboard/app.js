@@ -205,6 +205,32 @@
     tick();
   }
 
+  async function addSkillsDir() {
+    const p = $('skillsDirInput').value.trim();
+    if (!p) return;
+    const r = await fetch('/api/skills-dirs', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ path: p }),
+    });
+    const d = await r.json();
+    $('skillsMsg').textContent = d.success ? '' : (d.error || 'Failed');
+    if (d.success) $('skillsDirInput').value = '';
+    tick();
+  }
+
+  async function removeSkillsDir(p) {
+    if (!p) return;
+    const r = await fetch('/api/skills-dirs/remove', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ path: p }),
+    });
+    const d = await r.json();
+    $('skillsMsg').textContent = d.success ? '' : (d.error || 'Failed');
+    tick();
+  }
+
   async function saveSetting(key, val) {
     const body = {};
     body[key] = val;
@@ -320,6 +346,15 @@
         '<button class="recent-btn" data-project="' + esc(p) + '"><span>' + esc(p) + '</span><span>+ ADD</span></button>'
       ).join('') : '';
 
+      const skillsDirs = d.skillsDirs || [];
+      $('skillsCountPill').textContent = (d.skillsCount || 0) + ' skill(s)';
+      $('skillsDirsList').innerHTML = skillsDirs.length ? skillsDirs.map((p) =>
+        '<div class="ws-item">' +
+          '<div class="ws-meta"><span class="ws-path mono" title="' + esc(p) + '">' + esc(p) + '</span></div>' +
+          '<button class="danger ws-rm-btn" data-skills-remove="' + esc(p) + '">Remove</button>' +
+        '</div>'
+      ).join('') : '<div class="muted">No skills directories configured.</div>';
+
       const pend = d.oauthPending || [];
       $('oauthPending').innerHTML = pend.length ? pend.map((p) =>
         '<div class="row pending-item"><span class="mono">' +
@@ -406,8 +441,16 @@
     )
   );
   $('saveAllowlistBtn').addEventListener('click', saveAllowlist);
+  $('addSkillsDirBtn').addEventListener('click', addSkillsDir);
+  $('skillsDirInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addSkillsDir();
+  });
 
   // Delegated listeners for dynamically rendered lists
+  $('skillsDirsList').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-skills-remove]');
+    if (btn) removeSkillsDir(btn.dataset.skillsRemove);
+  });
   $('wsList').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-ws-remove]');
     if (btn) removeWorkspace(btn.dataset.wsRemove);

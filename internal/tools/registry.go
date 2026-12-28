@@ -97,6 +97,7 @@ func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.gitTools()...)
 	r.tools = append(r.tools, r.shellTools()...)
 	r.tools = append(r.tools, r.networkTools()...)
+	r.tools = append(r.tools, r.skillTools()...)
 	r.tools = append(r.tools, r.miscTools()...)
 }
 
@@ -331,6 +332,13 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 		return truncateRunes(str("url"), 60)
 	case "git_diff":
 		return str("path")
+	case "list_skills":
+		return truncateRunes(str("query"), 40)
+	case "read_skill":
+		if f := str("file"); f != "" {
+			return str("name") + "/" + f
+		}
+		return str("name")
 	}
 	return ""
 }

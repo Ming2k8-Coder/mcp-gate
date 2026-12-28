@@ -172,6 +172,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAddWorkspace(w, r)
 	case r.Method == http.MethodPost && path == "/api/workspaces/remove":
 		s.handleRemoveWorkspace(w, r)
+	case r.Method == http.MethodPost && path == "/api/skills-dirs":
+		s.handleAddSkillsDir(w, r)
+	case r.Method == http.MethodPost && path == "/api/skills-dirs/remove":
+		s.handleRemoveSkillsDir(w, r)
 	case r.Method == http.MethodPost && path == "/api/set-tunnel":
 		s.handleSetTunnel(w, r)
 	case r.Method == http.MethodGet && path == "/api/settings":
@@ -295,6 +299,8 @@ func (s *Server) dashboardData() map[string]any {
 		"project":           snap.ProjectRoot,
 		"workspaces":        snap.Workspaces,
 		"workspaceRequired": len(snap.Workspaces) > 1,
+		"skillsDirs":        snap.SkillsDirs,
+		"skillsCount":       len(s.tools.DiscoverSkills()),
 		"recentProjects":    snap.RecentProjects,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
@@ -641,6 +647,39 @@ func (s *Server) handleRemoveWorkspace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "workspaces": s.cfg.ListWorkspaces()})
 }
 
+func (s *Server) handleAddSkillsDir(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string `json:"path"`
+	}
+	raw, _ := readBody(r, 65536)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	abs, err := s.cfg.AddSkillsDir(body.Path)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": abs, "skillsDirs": s.cfg.GetSkillsDirs()})
+}
+
+func (s *Server) handleRemoveSkillsDir(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string `json:"path"`
+	}
+	raw, _ := readBody(r, 65536)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	if err := s.cfg.RemoveSkillsDir(body.Path); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "skillsDirs": s.cfg.GetSkillsDirs()})
+}
+
 func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Mode             *string `json:"mode"`
@@ -760,13 +799,109 @@ func (s *Server) handleRPC(ctx context.Context, msg rpcMsg) map[string]any {
 		}
 		return reply(map[string]any{
 			"protocolVersion": pv,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "mcp-gate", "version": config.Version},
+			"capabilities": map[string]any{
+				"tools":     map[string]any{},
+				"resources": map[string]any{},
+				"prompts":   map[string]any{},
+			},
+			"serverInfo": map[string]any{"name": "mcp-gate", "version": config.Version},
 		})
 	case "notifications/initialized":
 		return nil
 	case "ping":
 		return reply(map[string]any{})
+	case "resources/list":
+		skills := s.tools.DiscoverSkills()
+		resources := make([]map[string]any, 0, len(skills))
+		for _, sk := range skills {
+			resources = append(resources, map[string]any{
+				"uri":         "skill://" + url.PathEscape(sk.Name) + "/SKILL.md",
+				"name":        sk.Name,
+				"description": sk.Description,
+				"mimeType":    "text/markdown",
+			})
+		}
+		return reply(map[string]any{"resources": resources})
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err != nil || !strings.HasPrefix(p.URI, "skill://") {
+			return fail(-32602, "Invalid resource URI (expected skill://<name>[/<file>])")
+		}
+		rest := strings.TrimPrefix(p.URI, "skill://")
+		namePart, filePart, _ := strings.Cut(rest, "/")
+		name, err := url.PathUnescape(namePart)
+		if err != nil || strings.TrimSpace(name) == "" {
+			return fail(-32602, "Invalid skill name in resource URI")
+		}
+		relFile := "SKILL.md"
+		if filePart != "" {
+			if unesc, uerr := url.PathUnescape(filePart); uerr == nil {
+				relFile = unesc
+			} else {
+				return fail(-32602, "Invalid file path in resource URI")
+			}
+		}
+		text, _, rel, err := s.tools.ReadSkill(name, relFile)
+		if err != nil {
+			return fail(-32002, err.Error())
+		}
+		if len(text) > tools.MaxSliceBytes {
+			cut := tools.MaxSliceBytes
+			for cut > 0 && (text[cut]&0xC0) == 0x80 {
+				cut--
+			}
+			text = text[:cut] + "\n... [truncated]"
+		}
+		return reply(map[string]any{
+			"contents": []map[string]any{{
+				"uri":      p.URI,
+				"mimeType": skillMimeType(rel),
+				"text":     text,
+			}},
+		})
+	case "prompts/list":
+		skills := s.tools.DiscoverSkills()
+		prompts := make([]map[string]any, 0, len(skills))
+		for _, sk := range skills {
+			prompts = append(prompts, map[string]any{
+				"name":        sk.Name,
+				"description": sk.Description,
+				"arguments": []map[string]any{{
+					"name":        "task",
+					"description": "Optional task context to apply this skill to.",
+					"required":    false,
+				}},
+			})
+		}
+		return reply(map[string]any{"prompts": prompts})
+	case "prompts/get":
+		var p struct {
+			Name      string            `json:"name"`
+			Arguments map[string]string `json:"arguments"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err != nil || strings.TrimSpace(p.Name) == "" {
+			return fail(-32602, "Invalid prompts/get params (name is required)")
+		}
+		text, meta, _, err := s.tools.ReadSkill(p.Name, "SKILL.md")
+		if err != nil {
+			return fail(-32602, err.Error())
+		}
+		msgText := text
+		if task := strings.TrimSpace(p.Arguments["task"]); task != "" {
+			msgText += "\n\n---\nTask:\n" + task
+		}
+		return reply(map[string]any{
+			"description": meta.Description,
+			"messages": []map[string]any{{
+				"role": "user",
+				"content": map[string]any{
+					"type": "text",
+					"text": msgText,
+				},
+			}},
+		})
 	case "tools/list":
 		return reply(map[string]any{"tools": s.tools.List()})
 	case "tools/call":
@@ -1006,6 +1141,26 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func skillMimeType(rel string) string {
+	lower := strings.ToLower(rel)
+	switch {
+	case strings.HasSuffix(lower, ".md"), strings.HasSuffix(lower, ".markdown"):
+		return "text/markdown"
+	case strings.HasSuffix(lower, ".json"):
+		return "application/json"
+	case strings.HasSuffix(lower, ".yaml"), strings.HasSuffix(lower, ".yml"):
+		return "application/yaml"
+	case strings.HasSuffix(lower, ".css"):
+		return "text/css"
+	case strings.HasSuffix(lower, ".html"), strings.HasSuffix(lower, ".htm"):
+		return "text/html"
+	case strings.HasSuffix(lower, ".js"), strings.HasSuffix(lower, ".mjs"), strings.HasSuffix(lower, ".cjs"):
+		return "text/javascript"
+	default:
+		return "text/plain"
+	}
 }
 
 func readBody(r *http.Request, maxBytes int64) ([]byte, error) {

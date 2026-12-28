@@ -276,3 +276,93 @@ func TestMultiWorkspaceOptionBIsolation(t *testing.T) {
 		t.Fatalf("expected auto-select after removing second workspace, got %s err=%v", outAfter, err)
 	}
 }
+
+func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+
+	// dir1 has "tdd" with references, scripts, and backup/recovery noise.
+	tddDir := filepath.Join(dir1, "tdd")
+	_ = os.MkdirAll(filepath.Join(tddDir, "references"), 0o755)
+	_ = os.MkdirAll(filepath.Join(tddDir, "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(tddDir, "SKILL.md"), []byte("---\nname: tdd\ndescription: Red green loop\ncategory: engineering\ntrigger_keywords: test, tdd\n---\n# TDD Skill\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(tddDir, "SKILL.md.rea.backup"), []byte("stale backup"), 0o644)
+	_ = os.WriteFile(filepath.Join(tddDir, "references", "guide.md"), []byte("guide body"), 0o644)
+	_ = os.WriteFile(filepath.Join(tddDir, "references", "guide.md.recovery.123"), []byte("stale recovery"), 0o644)
+	_ = os.WriteFile(filepath.Join(tddDir, "scripts", "check.mjs"), []byte("console.log(1)"), 0o644)
+
+	// dir2 has duplicate "tdd" (should lose to dir1) and unique "unslop".
+	tdd2 := filepath.Join(dir2, "tdd")
+	_ = os.MkdirAll(tdd2, 0o755)
+	_ = os.WriteFile(filepath.Join(tdd2, "SKILL.md"), []byte("---\nname: tdd\ndescription: Shadowed duplicate\n---\n# Shadow\n"), 0o644)
+	unslop := filepath.Join(dir2, "unslop")
+	_ = os.MkdirAll(unslop, 0o755)
+	_ = os.WriteFile(filepath.Join(unslop, "SKILL.md"), []byte("---\nname: unslop\ndescription: Remove AI slop\ncategory: writing\n---\n# Unslop\n"), 0o644)
+
+	cfg, err := config.NewState(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.SetProject(proj); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.AddSkillsDir(dir1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.AddSkillsDir(dir2); err != nil {
+		t.Fatal(err)
+	}
+	// Verify skills jail stays ON even if SkipJail is true for workspaces.
+	skip := true
+	cfg.UpdateSettings(nil, nil, nil, &skip, nil)
+
+	reg := NewRegistry(cfg)
+	ctx := context.Background()
+
+	listOut, err := reg.Call(ctx, "list_skills", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(listOut, `"tdd"`) || !strings.Contains(listOut, `"Red green loop"`) || !strings.Contains(listOut, `"unslop"`) {
+		t.Fatalf("unexpected list_skills output:\n%s", listOut)
+	}
+	if strings.Contains(listOut, "Shadowed duplicate") {
+		t.Fatalf("expected first skillsDir to win duplicate name:\n%s", listOut)
+	}
+	if !strings.Contains(listOut, `"hasReferences": true`) || !strings.Contains(listOut, `"hasScripts": true`) {
+		t.Fatalf("expected hasReferences/hasScripts flags:\n%s", listOut)
+	}
+
+	// Query filter works.
+	filtered, err := reg.Call(ctx, "list_skills", json.RawMessage(`{"query":"slop"}`))
+	if err != nil || !strings.Contains(filtered, `"unslop"`) || strings.Contains(filtered, `"tdd"`) {
+		t.Fatalf("unexpected filtered list_skills:\n%s err=%v", filtered, err)
+	}
+
+	// read_skill SKILL.md lists supporting files and excludes backup/recovery noise.
+	mdOut, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mdOut, "references/guide.md") || !strings.Contains(mdOut, "scripts/check.mjs") {
+		t.Fatalf("expected supporting files listed:\n%s", mdOut)
+	}
+	if strings.Contains(mdOut, ".backup") || strings.Contains(mdOut, ".recovery") {
+		t.Fatalf("backup/recovery files must be hidden:\n%s", mdOut)
+	}
+
+	// read_skill supporting reference works.
+	refOut, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd","file":"references/guide.md"}`))
+	if err != nil || !strings.Contains(refOut, "guide body") {
+		t.Fatalf("failed reading reference: %s err=%v", refOut, err)
+	}
+	// read_skill blocks backup files and path traversal even when SkipJail is true.
+	if _, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd","file":"SKILL.md.rea.backup"}`)); err == nil {
+		t.Fatal("expected backup file read to fail")
+	}
+	if _, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd","file":"../../etc/passwd"}`)); err == nil {
+		t.Fatal("expected traversal outside skill dir to fail even when SkipJail is true")
+	}
+}
