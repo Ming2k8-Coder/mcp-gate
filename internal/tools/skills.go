@@ -362,7 +362,7 @@ func (r *Registry) skillTools() []ToolDef {
 						fmt.Fprintf(&b, "\n\n---\nSupporting files (call read_skill with file=...):\n- %s", strings.Join(files, "\n- "))
 					}
 				}
-				return truncateBytes(b.String(), budget), nil
+				return truncateBytesCtx(ctx, b.String(), budget), nil
 			},
 		},
 	}

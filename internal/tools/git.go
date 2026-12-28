@@ -76,7 +76,7 @@ func (r *Registry) gitTools() []ToolDef {
 				if out == "" {
 					return "(clean)", nil
 				}
-				return truncateBytes(out, 16000), nil
+				return truncateBytesCtx(ctx, out, 16000), nil
 			},
 		},
 		{
@@ -120,7 +120,7 @@ func (r *Registry) gitTools() []ToolDef {
 				if out == "" {
 					return "(no diff)", nil
 				}
-				return truncateBytes(out, 24000), nil
+				return truncateBytesCtx(ctx, out, 24000), nil
 			},
 		},
 	}

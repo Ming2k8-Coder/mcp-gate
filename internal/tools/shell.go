@@ -328,7 +328,7 @@ func (r *Registry) shellTools() []ToolDef {
 				if out == "" {
 					out = "(no output)"
 				}
-				return truncateBytes(fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), 32000), nil
+				return truncateBytesCtx(ctx, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), 32000), nil
 			},
 		},
 		{
@@ -421,11 +421,11 @@ func (r *Registry) shellTools() []ToolDef {
 						if body == "" {
 							body = "(no output)"
 						}
-						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, truncateBytes(body, 2500))
+						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, truncateBytesCtx(ctx, body, 2500))
 					}(i, c.Name, c.Command, c.TimeoutSec)
 				}
 				wg.Wait()
-				return truncateBytes(strings.Join(results, "\n\n"), budget), nil
+				return truncateBytesCtx(ctx, strings.Join(results, "\n\n"), budget), nil
 			},
 		},
 		{

@@ -163,7 +163,7 @@ func (r *Registry) outlineTools() []ToolDef {
 					}
 					fmt.Fprintf(&b, "### %s\n%s\n\n", rel, buildOutline(rel, text))
 				}
-				return truncateBytes(strings.TrimSpace(b.String()), budget), nil
+				return truncateBytesCtx(ctx, strings.TrimSpace(b.String()), budget), nil
 			},
 		},
 	}

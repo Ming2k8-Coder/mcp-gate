@@ -15,6 +15,36 @@ import (
 )
 
 type workspaceCtxKey struct{}
+type callMetricsCtxKey struct{}
+
+type callMetrics struct {
+	mu        sync.Mutex
+	truncated bool
+}
+
+func (m *callMetrics) markTruncated() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.truncated = true
+	m.mu.Unlock()
+}
+
+func (m *callMetrics) isTruncated() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.truncated
+}
+
+func markTruncated(ctx context.Context) {
+	if m, ok := ctx.Value(callMetricsCtxKey{}).(*callMetrics); ok {
+		m.markTruncated()
+	}
+}
 
 // WithWorkspace binds a resolved workspace to a tool execution context.
 func WithWorkspace(ctx context.Context, ws config.Workspace) context.Context {
@@ -48,19 +78,33 @@ type ToolDef struct {
 }
 
 type CallRecord struct {
-	TS        string `json:"ts"`
-	Tool      string `json:"tool"`
-	Workspace string `json:"workspace,omitempty"`
-	OK        bool   `json:"ok"`
-	MS        int64  `json:"ms"`
-	US        int64  `json:"us"`
-	Detail    string `json:"detail,omitempty"`
+	TS            string `json:"ts"`
+	Tool          string `json:"tool"`
+	Workspace     string `json:"workspace,omitempty"`
+	OK            bool   `json:"ok"`
+	MS            int64  `json:"ms"`
+	US            int64  `json:"us"`
+	RequestBytes  int    `json:"reqBytes,omitempty"`
+	ResponseBytes int    `json:"respBytes,omitempty"`
+	Truncated     bool   `json:"truncated,omitempty"`
+	Detail        string `json:"detail,omitempty"`
+}
+
+type ToolStats struct {
+	Calls              int64 `json:"calls"`
+	Errors             int64 `json:"errors"`
+	TotalResponseBytes int64 `json:"totalRespBytes"`
+	MaxResponseBytes   int   `json:"maxRespBytes"`
+	Truncated          int64 `json:"truncated"`
 }
 
 type StatsSnapshot struct {
-	TotalCalls  int64        `json:"totalCalls"`
-	TotalErrors int64        `json:"totalErrors"`
-	RecentCalls []CallRecord `json:"recentCalls"`
+	TotalCalls         int64                `json:"totalCalls"`
+	TotalErrors        int64                `json:"totalErrors"`
+	TotalResponseBytes int64                `json:"totalRespBytes"`
+	TotalTruncated     int64                `json:"totalTruncated"`
+	ByTool             map[string]ToolStats `json:"byTool,omitempty"`
+	RecentCalls        []CallRecord         `json:"recentCalls"`
 }
 
 type Registry struct {
@@ -68,10 +112,13 @@ type Registry struct {
 	tools []ToolDef
 	byKey map[string]ToolDef
 
-	mu          sync.Mutex
-	totalCalls  int64
-	totalErrors int64
-	recentCalls []CallRecord
+	mu             sync.Mutex
+	totalCalls     int64
+	totalErrors    int64
+	totalRespBytes int64
+	totalTruncated int64
+	byTool         map[string]ToolStats
+	recentCalls    []CallRecord
 
 	jobsMu sync.Mutex
 	jobs   map[string]*Job
@@ -80,9 +127,10 @@ type Registry struct {
 
 func NewRegistry(cfg *config.State) *Registry {
 	r := &Registry{
-		cfg:   cfg,
-		byKey: make(map[string]ToolDef),
-		jobs:  make(map[string]*Job),
+		cfg:    cfg,
+		byKey:  make(map[string]ToolDef),
+		byTool: make(map[string]ToolStats),
+		jobs:   make(map[string]*Job),
 	}
 	r.registerAll()
 	for _, t := range r.tools {
@@ -218,31 +266,40 @@ func (r *Registry) Names() []string {
 }
 
 func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessage) (string, error) {
-	tool, ok := r.byKey[name]
-	if !ok {
-		return "", fmt.Errorf("unknown tool: %s", name)
-	}
-	snap := r.cfg.Snapshot()
-	if name == "set_project" && !snap.SkipJail {
-		return "", errors.New("set_project is disabled while folder jail is on; switch projects in the mcp-gate dashboard")
-	}
-	if tool.Write && snap.ReadOnly {
-		return "", errors.New("server is in read-only mode")
-	}
-	if tool.Shell && !snap.ShellEnabled {
-		return "", errors.New("shell is disabled (default). Ask the user to turn on Enable Shell in the mcp-gate dashboard")
-	}
-
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage(`{}`)
 	}
-
+	reqBytes := len(rawArgs)
 	reqWS := extractWorkspaceArg(rawArgs)
+
+	tool, ok := r.byKey[name]
+	if !ok {
+		err := fmt.Errorf("unknown tool: %s", name)
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+	snap := r.cfg.Snapshot()
+	if name == "set_project" && !snap.SkipJail {
+		err := errors.New("set_project is disabled while folder jail is on; switch projects in the mcp-gate dashboard")
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+	if tool.Write && snap.ReadOnly {
+		err := errors.New("server is in read-only mode")
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+	if tool.Shell && !snap.ShellEnabled {
+		err := errors.New("shell is disabled (default). Ask the user to turn on Enable Shell in the mcp-gate dashboard")
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+
 	wsName := ""
 	if !tool.NoWorkspace {
 		ws, err := r.cfg.ResolveWorkspace(reqWS)
 		if err != nil {
-			r.record(name, reqWS, false, 0, 0, truncateRunes(err.Error(), 160))
+			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 			return "", err
 		}
 		wsName = ws.Name
@@ -250,12 +307,15 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	} else if name == "list_jobs" && reqWS != "" {
 		ws, err := r.cfg.ResolveWorkspace(reqWS)
 		if err != nil {
-			r.record(name, reqWS, false, 0, 0, truncateRunes(err.Error(), 160))
+			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 			return "", err
 		}
 		wsName = ws.Name
 		ctx = WithWorkspace(ctx, ws)
 	}
+
+	metrics := &callMetrics{}
+	ctx = context.WithValue(ctx, callMetricsCtxKey{}, metrics)
 
 	t0 := time.Now()
 	res, err := tool.Run(ctx, rawArgs)
@@ -268,7 +328,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	} else {
 		detail = truncateRunes(summarizeCallArgs(name, rawArgs), 120)
 	}
-	r.record(name, wsName, err == nil, ms, us, detail)
+	r.record(name, wsName, err == nil, ms, us, reqBytes, len(res), metrics.isTruncated(), detail)
 	return res, err
 }
 
@@ -345,21 +405,42 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 	return ""
 }
 
-func (r *Registry) record(tool, workspace string, ok bool, ms, us int64, detail string) {
+func (r *Registry) record(tool, workspace string, ok bool, ms, us int64, reqBytes, respBytes int, truncated bool, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.totalCalls++
 	if !ok {
 		r.totalErrors++
 	}
+	r.totalRespBytes += int64(respBytes)
+	if truncated {
+		r.totalTruncated++
+	}
+	ts := r.byTool[tool]
+	ts.Calls++
+	if !ok {
+		ts.Errors++
+	}
+	ts.TotalResponseBytes += int64(respBytes)
+	if respBytes > ts.MaxResponseBytes {
+		ts.MaxResponseBytes = respBytes
+	}
+	if truncated {
+		ts.Truncated++
+	}
+	r.byTool[tool] = ts
+
 	rec := CallRecord{
-		TS:        time.Now().UTC().Format(time.RFC3339),
-		Tool:      tool,
-		Workspace: workspace,
-		OK:        ok,
-		MS:        ms,
-		US:        us,
-		Detail:    detail,
+		TS:            time.Now().UTC().Format(time.RFC3339),
+		Tool:          tool,
+		Workspace:     workspace,
+		OK:            ok,
+		MS:            ms,
+		US:            us,
+		RequestBytes:  reqBytes,
+		ResponseBytes: respBytes,
+		Truncated:     truncated,
+		Detail:        detail,
 	}
 	r.recentCalls = append([]CallRecord{rec}, r.recentCalls...)
 	if len(r.recentCalls) > 100 {
@@ -372,10 +453,17 @@ func (r *Registry) Stats() StatsSnapshot {
 	defer r.mu.Unlock()
 	cp := make([]CallRecord, len(r.recentCalls))
 	copy(cp, r.recentCalls)
+	byTool := make(map[string]ToolStats, len(r.byTool))
+	for k, v := range r.byTool {
+		byTool[k] = v
+	}
 	return StatsSnapshot{
-		TotalCalls:  r.totalCalls,
-		TotalErrors: r.totalErrors,
-		RecentCalls: cp,
+		TotalCalls:         r.totalCalls,
+		TotalErrors:        r.totalErrors,
+		TotalResponseBytes: r.totalRespBytes,
+		TotalTruncated:     r.totalTruncated,
+		ByTool:             byTool,
+		RecentCalls:        cp,
 	}
 }
 
@@ -410,6 +498,14 @@ func truncateBytes(s string, max int) string {
 		cut--
 	}
 	return s[:cut] + "\n... [truncated]"
+}
+
+func truncateBytesCtx(ctx context.Context, s string, max int) string {
+	if max <= 0 || len(s) <= max {
+		return s
+	}
+	markTruncated(ctx)
+	return truncateBytes(s, max)
 }
 
 func (r *Registry) StopAllJobs() {

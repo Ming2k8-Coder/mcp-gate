@@ -146,7 +146,7 @@ func (r *Registry) fileTools() []ToolDef {
 				}
 				body, s, e, total := formatLines(text, a.StartLine, a.EndLine)
 				header := fmt.Sprintf("File: %s (lines %d-%d of %d)\n\n", rel, s, e, total)
-				return truncateBytes(header+body, MaxSliceBytes), nil
+				return truncateBytesCtx(ctx, header+body, MaxSliceBytes), nil
 			},
 		},
 		{
@@ -184,7 +184,7 @@ func (r *Registry) fileTools() []ToolDef {
 					}
 					fmt.Fprintf(&b, "===== %s =====\n%s", rel, text)
 				}
-				return truncateBytes(b.String(), MaxSliceBytes), nil
+				return truncateBytesCtx(ctx, b.String(), MaxSliceBytes), nil
 			},
 		},
 		{
@@ -280,7 +280,7 @@ func (r *Registry) fileTools() []ToolDef {
 				if out == "" {
 					out = "(no outlines or slices requested)"
 				}
-				return truncateBytes(out, budget), nil
+				return truncateBytesCtx(ctx, out, budget), nil
 			},
 		},
 		{
@@ -805,7 +805,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			if err != nil {
 				report = append(report, fmt.Sprintf("VERIFY ERROR: %v", err))
 			} else {
-				report = append(report, fmt.Sprintf("VERIFY (exit %d):\n%s", res.ExitCode, truncateBytes(res.Output, 4000)))
+				report = append(report, fmt.Sprintf("VERIFY (exit %d):\n%s", res.ExitCode, truncateBytesCtx(ctx, res.Output, 4000)))
 			}
 		}
 	}

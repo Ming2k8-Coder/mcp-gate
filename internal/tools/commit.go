@@ -257,6 +257,7 @@ func (r *Registry) handleGitCommitContext(ctx context.Context, raw json.RawMessa
 		truncated := applyHunkBudget(files, maxDiffBytes)
 		resp["files"] = files
 		if truncated {
+			markTruncated(ctx)
 			resp["hunksTruncated"] = true
 		}
 	}

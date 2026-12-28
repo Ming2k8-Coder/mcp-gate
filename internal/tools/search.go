@@ -135,7 +135,7 @@ func (r *Registry) searchTools() []ToolDef {
 					}(i, q)
 				}
 				wg.Wait()
-				return truncateBytes(strings.Join(results, "\n\n"), budget), nil
+				return truncateBytesCtx(ctx, strings.Join(results, "\n\n"), budget), nil
 			},
 		},
 	}
