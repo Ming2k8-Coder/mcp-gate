@@ -6,17 +6,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 )
 
 const Version = "0.1.0"
 
-var tokenPattern = regexp.MustCompile(`^[0-9a-f]{32,}$`)
+var (
+	tokenPattern     = regexp.MustCompile(`^[0-9a-f]{32,}$`)
+	workspaceNamePat = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+	wsSanitizePat    = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+)
+
+// Workspace represents a named project root exposed to MCP clients.
+type Workspace struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
 
 // DefaultAllowedCommands lists practical dev/inspection executables allowed
 // when shell is enabled in allowlist mode (no /bin/sh -c).
@@ -29,53 +41,67 @@ var DefaultAllowedCommands = []string{
 }
 
 // Persistent holds user preferences saved in ~/.mcp-gate/config.json.
+// Dangerous toggles (AllowRawShell, SkipJail) are intentionally NOT persisted
+// so restarts always fail safe.
 type Persistent struct {
-	Tunnel          string   `json:"tunnel,omitempty"`
-	AllowedCommands []string `json:"allowedCommands,omitempty"`
-	RecentProjects  []string `json:"recentProjects,omitempty"`
+	Tunnel           string            `json:"tunnel,omitempty"`
+	PublicURL        string            `json:"publicUrl,omitempty"`
+	CloudflareTunnel string            `json:"cloudflareTunnel,omitempty"`
+	ReadOnly         bool              `json:"readOnly,omitempty"`
+	ShellEnabled     bool              `json:"shellEnabled,omitempty"`
+	AllowedCommands  []string          `json:"allowedCommands,omitempty"`
+	RecentProjects   []string          `json:"recentProjects,omitempty"`
+	Workspaces       map[string]string `json:"workspaces,omitempty"`
 }
 
 // State holds runtime configuration protected by a mutex for live updates.
 type State struct {
 	mu sync.RWMutex
 
-	HomeDir      string
-	ConfigFile   string
-	TokenFile    string
-	PIDFile      string
-	OAuthFile    string
-	Port         int
-	Token        string
-	AdminSecret  string
-	TunnelMode   string
-	PublicURL    string
-	TunnelError  string
-	NoOpen       bool
-	RotateToken  bool
-	ProjectRoot  string
-	ReadOnly     bool
-	ShellEnabled bool
-	AllowRawShell bool
-	SkipJail     bool
-	AllowedCmds  []string
-	Recents      []string
-	FunnelHost   string
+	HomeDir          string
+	ConfigFile       string
+	TokenFile        string
+	PIDFile          string
+	LogFile          string
+	OAuthFile        string
+	Port             int
+	Token            string
+	AdminSecret      string
+	TunnelMode       string
+	PublicURL        string
+	StaticPublicURL  string
+	CloudflareTunnel string
+	TunnelError      string
+	NoOpen           bool
+	RotateToken      bool
+	ProjectRoot      string
+	Workspaces       map[string]string
+	ReadOnly         bool
+	ShellEnabled     bool
+	AllowRawShell    bool
+	SkipJail         bool
+	AllowedCmds      []string
+	Recents          []string
+	FunnelHost       string
 }
 
 // Snapshot is an immutable view of runtime state for HTTP responses.
 type Snapshot struct {
-	Version         string
-	Port            int
-	ProjectRoot     string
-	RecentProjects  []string
-	ReadOnly        bool
-	ShellEnabled    bool
-	AllowRawShell   bool
-	SkipJail        bool
-	AllowedCommands []string
-	TunnelMode      string
-	PublicURL       string
-	TunnelError     string
+	Version          string
+	Port             int
+	ProjectRoot      string
+	Workspaces       []Workspace
+	RecentProjects   []string
+	ReadOnly         bool
+	ShellEnabled     bool
+	AllowRawShell    bool
+	SkipJail         bool
+	AllowedCommands  []string
+	TunnelMode       string
+	PublicURL        string
+	StaticPublicURL  string
+	CloudflareTunnel string
+	TunnelError      string
 }
 
 func DefaultHomeDir() string {
@@ -102,21 +128,51 @@ func NewState(homeDir string) (*State, error) {
 		ConfigFile:  filepath.Join(homeDir, "config.json"),
 		TokenFile:   filepath.Join(homeDir, "token"),
 		PIDFile:     filepath.Join(homeDir, "mcp-gate.pid"),
+		LogFile:     filepath.Join(homeDir, "mcp-gate.log"),
 		OAuthFile:   filepath.Join(homeDir, "oauth-store.json"),
 		Port:        9494,
 		AdminSecret: adminSecret,
 		TunnelMode:  "cloudflare",
+		Workspaces:  make(map[string]string),
 		AllowedCmds: slices.Clone(DefaultAllowedCommands),
 	}
 	p := s.loadPersistent()
 	if p.Tunnel == "cloudflare" || p.Tunnel == "funnel" || p.Tunnel == "none" {
 		s.TunnelMode = p.Tunnel
 	}
+	if p.PublicURL != "" {
+		if clean, err := ValidatePublicURL(p.PublicURL); err == nil {
+			s.StaticPublicURL = clean
+		}
+	}
+	if strings.TrimSpace(p.CloudflareTunnel) != "" {
+		s.CloudflareTunnel = strings.TrimSpace(p.CloudflareTunnel)
+	}
+	s.ReadOnly = p.ReadOnly
+	s.ShellEnabled = p.ShellEnabled
 	if len(p.AllowedCommands) > 0 {
 		s.AllowedCmds = normalizeCommands(p.AllowedCommands)
 	}
 	if len(p.RecentProjects) > 0 {
 		s.Recents = dedupeStrings(p.RecentProjects, 10)
+	}
+	for name, rawPath := range p.Workspaces {
+		if err := ValidateWorkspaceName(name); err != nil {
+			continue
+		}
+		abs, err := resolveExistingDir(rawPath)
+		if err != nil {
+			continue
+		}
+		s.Workspaces[name] = abs
+		if s.ProjectRoot == "" {
+			s.ProjectRoot = abs
+		}
+	}
+	if len(s.Workspaces) == 1 {
+		for _, p := range s.Workspaces {
+			s.ProjectRoot = p
+		}
 	}
 	return s, nil
 }
@@ -169,28 +225,55 @@ func (s *State) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return Snapshot{
-		Version:         Version,
-		Port:            s.Port,
-		ProjectRoot:     s.ProjectRoot,
-		RecentProjects:  slices.Clone(s.Recents),
-		ReadOnly:        s.ReadOnly,
-		ShellEnabled:    s.ShellEnabled,
-		AllowRawShell:   s.AllowRawShell,
-		SkipJail:        s.SkipJail,
-		AllowedCommands: slices.Clone(s.AllowedCmds),
-		TunnelMode:      s.TunnelMode,
-		PublicURL:       s.PublicURL,
-		TunnelError:     s.TunnelError,
+		Version:          Version,
+		Port:             s.Port,
+		ProjectRoot:      s.ProjectRoot,
+		Workspaces:       sortedWorkspacesLocked(s.Workspaces),
+		RecentProjects:   slices.Clone(s.Recents),
+		ReadOnly:         s.ReadOnly,
+		ShellEnabled:     s.ShellEnabled,
+		AllowRawShell:    s.AllowRawShell,
+		SkipJail:         s.SkipJail,
+		AllowedCommands:  slices.Clone(s.AllowedCmds),
+		TunnelMode:       s.TunnelMode,
+		PublicURL:        s.PublicURL,
+		StaticPublicURL:  s.StaticPublicURL,
+		CloudflareTunnel: s.CloudflareTunnel,
+		TunnelError:      s.TunnelError,
 	}
 }
 
-func (s *State) GetProjectRoot() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.ProjectRoot
+func ValidateWorkspaceName(name string) error {
+	name = strings.TrimSpace(name)
+	if !workspaceNamePat.MatchString(name) {
+		return fmt.Errorf("invalid workspace name %q (use 1-64 chars: a-z, A-Z, 0-9, ., _, -)", name)
+	}
+	return nil
 }
 
-func (s *State) SetProject(p string) (string, error) {
+func deriveWorkspaceName(absPath string, existing map[string]string) string {
+	base := strings.TrimSpace(filepath.Base(absPath))
+	if base == "" || base == "." || base == string(filepath.Separator) || base == "/" || base == `\` {
+		base = "root"
+	}
+	base = strings.ToLower(wsSanitizePat.ReplaceAllString(base, "-"))
+	base = strings.Trim(base, ".-_")
+	if base == "" {
+		base = "workspace"
+	}
+	if len(base) > 56 {
+		base = base[:56]
+	}
+	candidate := base
+	for i := 2; ; i++ {
+		if _, taken := existing[candidate]; !taken {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+func resolveExistingDir(p string) (string, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return "", errors.New("project path is empty")
@@ -209,8 +292,168 @@ func (s *State) SetProject(p string) (string, error) {
 	if realPath, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = realPath
 	}
+	return abs, nil
+}
+
+func sortedWorkspacesLocked(m map[string]string) []Workspace {
+	if len(m) == 0 {
+		return []Workspace{}
+	}
+	names := make([]string, 0, len(m))
+	for k := range m {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := make([]Workspace, len(names))
+	for i, name := range names {
+		out[i] = Workspace{Name: name, Path: m[name]}
+	}
+	return out
+}
+
+func workspaceNamesLocked(m map[string]string) string {
+	ws := sortedWorkspacesLocked(m)
+	names := make([]string, len(ws))
+	for i, w := range ws {
+		names[i] = w.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+func (s *State) ListWorkspaces() []Workspace {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return sortedWorkspacesLocked(s.Workspaces)
+}
+
+// AddWorkspace registers a named project directory. When name is empty, one is
+// derived from the directory basename. When overwrite is false, duplicate names
+// referencing a different path return an error.
+func (s *State) AddWorkspace(name, p string, overwrite bool) (Workspace, error) {
+	abs, err := resolveExistingDir(p)
+	if err != nil {
+		return Workspace{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name != "" {
+		if err := ValidateWorkspaceName(name); err != nil {
+			return Workspace{}, err
+		}
+	}
 
 	s.mu.Lock()
+	if s.Workspaces == nil {
+		s.Workspaces = make(map[string]string)
+	}
+	if name == "" {
+		for k, v := range s.Workspaces {
+			if v == abs {
+				s.Recents = dedupeStrings(append([]string{abs}, s.Recents...), 10)
+				s.mu.Unlock()
+				_ = s.savePersistent()
+				return Workspace{Name: k, Path: v}, nil
+			}
+		}
+		name = deriveWorkspaceName(abs, s.Workspaces)
+	} else if existing, ok := s.Workspaces[name]; ok && existing != abs && !overwrite {
+		s.mu.Unlock()
+		return Workspace{}, fmt.Errorf("workspace %q already exists (%s)", name, existing)
+	}
+	s.Workspaces[name] = abs
+	s.ProjectRoot = abs
+	s.Recents = dedupeStrings(append([]string{abs}, s.Recents...), 10)
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return Workspace{Name: name, Path: abs}, nil
+}
+
+// RemoveWorkspace unregisters a workspace by name. Refuses to remove the last
+// remaining workspace so the server stays usable.
+func (s *State) RemoveWorkspace(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("workspace name is required")
+	}
+	s.mu.Lock()
+	if _, ok := s.Workspaces[name]; !ok {
+		s.mu.Unlock()
+		return fmt.Errorf("unknown workspace %q", name)
+	}
+	if len(s.Workspaces) <= 1 {
+		s.mu.Unlock()
+		return errors.New("cannot remove the only registered workspace")
+	}
+	delete(s.Workspaces, name)
+	if len(s.Workspaces) == 1 {
+		for _, p := range s.Workspaces {
+			s.ProjectRoot = p
+		}
+	}
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return nil
+}
+
+// ResolveWorkspace selects a workspace according to Option B rules:
+// - If requested is non-empty, it must match a registered workspace name.
+// - If requested is empty and exactly 1 workspace is registered, return it.
+// - If requested is empty and >1 workspaces are registered, return an error.
+func (s *State) ResolveWorkspace(requested string) (Workspace, error) {
+	req := strings.TrimSpace(requested)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(s.Workspaces) == 0 {
+		if s.ProjectRoot != "" && req == "" {
+			return Workspace{Name: deriveWorkspaceName(s.ProjectRoot, nil), Path: s.ProjectRoot}, nil
+		}
+		return Workspace{}, errors.New("no workspaces registered")
+	}
+	if req != "" {
+		p, ok := s.Workspaces[req]
+		if !ok {
+			return Workspace{}, fmt.Errorf("unknown workspace %q (available: %s)", req, workspaceNamesLocked(s.Workspaces))
+		}
+		return Workspace{Name: req, Path: p}, nil
+	}
+	if len(s.Workspaces) == 1 {
+		for name, p := range s.Workspaces {
+			return Workspace{Name: name, Path: p}, nil
+		}
+	}
+	return Workspace{}, fmt.Errorf("workspace parameter is required when multiple workspaces are registered (available: %s)", workspaceNamesLocked(s.Workspaces))
+}
+
+func (s *State) GetProjectRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ProjectRoot
+}
+
+func (s *State) SetProject(p string) (string, error) {
+	abs, err := resolveExistingDir(p)
+	if err != nil {
+		return "", err
+	}
+
+	s.mu.Lock()
+	if s.Workspaces == nil {
+		s.Workspaces = make(map[string]string)
+	}
+	found := false
+	for _, existing := range s.Workspaces {
+		if existing == abs {
+			found = true
+			break
+		}
+	}
+	if !found {
+		if len(s.Workspaces) <= 1 {
+			clear(s.Workspaces)
+		}
+		name := deriveWorkspaceName(abs, s.Workspaces)
+		s.Workspaces[name] = abs
+	}
 	s.ProjectRoot = abs
 	s.Recents = dedupeStrings(append([]string{abs}, s.Recents...), 10)
 	s.mu.Unlock()
@@ -237,6 +480,58 @@ func (s *State) UpdateSettings(readOnly, shellEnabled, allowRawShell, skipJail *
 	}
 	s.mu.Unlock()
 	_ = s.savePersistent()
+}
+
+func ValidatePublicURL(raw string) (string, error) {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("invalid public URL %q (expected https://your-subdomain.example.com)", raw)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("invalid public URL %q (must be origin only, without path/query)", raw)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func (s *State) SetTunnelConfig(mode, publicURL, cfTunnel *string) error {
+	s.mu.Lock()
+	nextMode := s.TunnelMode
+	nextPub := s.StaticPublicURL
+	nextCF := s.CloudflareTunnel
+	if mode != nil && strings.TrimSpace(*mode) != "" {
+		m := strings.ToLower(strings.TrimSpace(*mode))
+		if m != "cloudflare" && m != "funnel" && m != "none" {
+			s.mu.Unlock()
+			return fmt.Errorf("invalid tunnel mode %q (expected cloudflare, funnel, or none)", m)
+		}
+		nextMode = m
+	}
+	if publicURL != nil {
+		raw := strings.TrimSpace(*publicURL)
+		if raw == "" {
+			nextPub = ""
+		} else {
+			clean, err := ValidatePublicURL(raw)
+			if err != nil {
+				s.mu.Unlock()
+				return err
+			}
+			nextPub = clean
+		}
+	}
+	if cfTunnel != nil {
+		nextCF = strings.TrimSpace(*cfTunnel)
+	}
+	if nextCF != "" && nextMode == "cloudflare" && nextPub == "" {
+		s.mu.Unlock()
+		return errors.New("publicUrl is required when cloudflareTunnel is set")
+	}
+	s.TunnelMode = nextMode
+	s.StaticPublicURL = nextPub
+	s.CloudflareTunnel = nextCF
+	s.mu.Unlock()
+	return s.savePersistent()
 }
 
 func (s *State) SetTunnelState(mode, publicURL, tunnelErr string) {
@@ -282,10 +577,19 @@ func (s *State) loadPersistent() Persistent {
 
 func (s *State) savePersistent() error {
 	s.mu.RLock()
+	wsCopy := make(map[string]string, len(s.Workspaces))
+	for k, v := range s.Workspaces {
+		wsCopy[k] = v
+	}
 	p := Persistent{
-		Tunnel:          s.TunnelMode,
-		AllowedCommands: slices.Clone(s.AllowedCmds),
-		RecentProjects:  slices.Clone(s.Recents),
+		Tunnel:           s.TunnelMode,
+		PublicURL:        s.StaticPublicURL,
+		CloudflareTunnel: s.CloudflareTunnel,
+		ReadOnly:         s.ReadOnly,
+		ShellEnabled:     s.ShellEnabled,
+		AllowedCommands:  slices.Clone(s.AllowedCmds),
+		RecentProjects:   slices.Clone(s.Recents),
+		Workspaces:       wsCopy,
 	}
 	s.mu.RUnlock()
 	data, err := json.MarshalIndent(p, "", "  ")

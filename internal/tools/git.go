@@ -19,6 +19,10 @@ func (r *Registry) runGit(ctx context.Context, gitArgs []string, timeout time.Du
 	if _, err := exec.LookPath("git"); err != nil {
 		return -1, "git not found on PATH", nil
 	}
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return -1, "", err
+	}
 	snap := r.cfg.Snapshot()
 	safeArgs := append([]string{
 		"--no-pager",
@@ -30,15 +34,15 @@ func (r *Registry) runGit(ctx context.Context, gitArgs []string, timeout time.Du
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "git", safeArgs...)
-	cmd.Dir = snap.ProjectRoot
+	cmd.Dir = ws.Path
 	if !snap.SkipJail {
-		ceiling := filepath.Dir(snap.ProjectRoot)
+		ceiling := filepath.Dir(ws.Path)
 		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+ceiling)
 	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
-	err := cmd.Run()
+	err = cmd.Run()
 	out := strings.TrimSpace(buf.String())
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -92,7 +96,7 @@ func (r *Registry) gitTools() []ToolDef {
 					args = append(args, "--cached")
 				}
 				if a.Path != "" {
-					abs, rel, err := r.resolve(a.Path)
+					abs, rel, err := r.resolve(ctx, a.Path)
 					if err != nil {
 						return "", err
 					}

@@ -33,9 +33,10 @@ func (m *Manager) Start(mode string) error {
 	if mode == "" {
 		mode = m.cfg.Snapshot().TunnelMode
 	}
+	snap := m.cfg.Snapshot()
 	switch mode {
 	case "none":
-		m.cfg.SetTunnelState("none", "", "")
+		m.cfg.SetTunnelState("none", snap.StaticPublicURL, "")
 		return nil
 	case "cloudflare":
 		return m.startCloudflare()
@@ -65,6 +66,15 @@ func (m *Manager) Stop() {
 }
 
 func (m *Manager) startCloudflare() error {
+	snap := m.cfg.Snapshot()
+	named := strings.TrimSpace(snap.CloudflareTunnel)
+	// If a fixed public URL is configured without a managed named tunnel, keep it
+	// (assume external cloudflared/reverse proxy) instead of overwriting with a random trycloudflare URL.
+	if named == "" && snap.StaticPublicURL != "" {
+		m.cfg.SetTunnelState("cloudflare", snap.StaticPublicURL, "")
+		fmt.Printf("MCP link:  %s/mcp/%s\n", snap.StaticPublicURL, m.cfg.GetToken())
+		return nil
+	}
 	// Prefer system-installed cloudflared; never download unverified binaries automatically.
 	bin, err := exec.LookPath("cloudflared")
 	if err != nil {
@@ -72,9 +82,13 @@ func (m *Manager) startCloudflare() error {
 		m.cfg.SetTunnelState("cloudflare", "", msg)
 		return errors.New(msg)
 	}
-	snap := m.cfg.Snapshot()
 	target := fmt.Sprintf("http://127.0.0.1:%d", snap.Port)
-	cmd := exec.Command(bin, "tunnel", "--url", target)
+	var cmd *exec.Cmd
+	if named != "" {
+		cmd = exec.Command(bin, "tunnel", "run", "--url", target, named)
+	} else {
+		cmd = exec.Command(bin, "tunnel", "--url", target)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		m.cfg.SetTunnelState("cloudflare", "", err.Error())
@@ -89,7 +103,12 @@ func (m *Manager) startCloudflare() error {
 		m.cfg.SetTunnelState("cloudflare", "", err.Error())
 		return err
 	}
-	m.cfg.SetTunnelState("cloudflare", "", "")
+	if named != "" && snap.StaticPublicURL != "" {
+		m.cfg.SetTunnelState("cloudflare", snap.StaticPublicURL, "")
+		fmt.Printf("MCP link:  %s/mcp/%s\n", snap.StaticPublicURL, m.cfg.GetToken())
+	} else {
+		m.cfg.SetTunnelState("cloudflare", "", "")
+	}
 
 	done := make(chan struct{})
 	m.mu.Lock()
@@ -128,6 +147,8 @@ func (m *Manager) startCloudflare() error {
 		m.mu.Unlock()
 		if isCurrent && m.cfg.GetPublicURL() == "" {
 			m.cfg.SetTunnelState("cloudflare", "", "Cloudflare tunnel exited before publishing a URL (check internet route)")
+		} else if isCurrent && named != "" {
+			m.cfg.SetTunnelState("cloudflare", snap.StaticPublicURL, "Cloudflare named tunnel exited unexpectedly")
 		}
 	}()
 	return nil

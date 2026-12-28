@@ -9,7 +9,7 @@ Single static Go binary (pure stdlib, zero external Go dependencies) that bridge
 ## Layout
 
 ```
-cmd/mcp-gate/main.go        CLI launcher, PID management, signal cleanup
+cmd/mcp-gate/               CLI parser, launcher, PID management, signal cleanup
 internal/config/            Flags, persistent config (~/.mcp-gate/), atomic writes
 internal/security/          Path jail, constant-time auth, OAuth consent gate, IP-pinned HTTPS fetch, shell allowlist
 internal/tools/             Batched file/search/outline/edit/git/shell/probe/network MCP tools
@@ -39,14 +39,16 @@ make build-windows-amd64
 # Cloudflare quick tunnel (uses system `cloudflared` on PATH)
 ./bin/mcp-gate /path/to/your/project
 
-# Local only
+# Local only (or explicit tunnel mode: cloudflare | funnel | none)
 ./bin/mcp-gate --no-tunnel /path/to/your/project
+./bin/mcp-gate --tunnel funnel /path/to/your/project
 
 # Start with shell tools enabled in allowlist mode (no /bin/sh -c)
 ./bin/mcp-gate --enable-shell /path/to/your/project
 
-# Rotate master token
+# Rotate master token or print all CLI flags/env vars
 ./bin/mcp-gate --rotate-token /path/to/your/project
+./bin/mcp-gate --help
 ```
 
 The local dashboard opens at `http://127.0.0.1:9494/` without putting the master token in the browser URL. The master token is stored in `~/.mcp-gate/token` (`0600`).
@@ -71,7 +73,7 @@ The local dashboard opens at `http://127.0.0.1:9494/` without putting the master
 ## Connecting Gemini Web
 
 1. Run `./bin/mcp-gate /path/to/project`.
-2. Open `http://127.0.0.1:9494/`, reveal and copy `https://<random>.trycloudflare.com/mcp/<token>`.
+2. Open `http://127.0.0.1:9494/` and click **Copy Link** to copy `https://<random>.trycloudflare.com/mcp/<token>`.
 3. Add it as a custom connector at `https://gemini.google.com/customize/connectors`.
-   - If Gemini Web triggers OAuth discovery, it will open `/oauth/authorize` where you paste your **Master Token** from `~/.mcp-gate/token`.
+   - If Gemini Web triggers OAuth discovery, it will open `/oauth/authorize` where you paste your **Master Token** (click **Copy Token** on the dashboard, or read `~/.mcp-gate/token`).
    - Note: Cloudflare quick tunnel URLs change on every restart and some AI providers intermittently hit Cloudflare bot protection.

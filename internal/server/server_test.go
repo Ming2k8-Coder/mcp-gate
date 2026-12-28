@@ -159,4 +159,163 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 	if rec3.Code != http.StatusOK || !bytes.Contains(rec3.Body.Bytes(), []byte(`"recentCalls"`)) {
 		t.Fatalf("expected 200 dashboard JSON, got %d", rec3.Code)
 	}
+
+	// Dashboard HTML + split CSS/JS assets are local-only and served with proper Content-Type
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/", "text/html"},
+		{"/dashboard/style.css", "text/css"},
+		{"/dashboard/app.js", "application/javascript"},
+	} {
+		// Blocked when proxied through tunnel
+		tReq := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		tReq.Host = "127.0.0.1:9494"
+		tReq.Header.Set("Cf-Ray", "abc")
+		tRec := httptest.NewRecorder()
+		h.ServeHTTP(tRec, tReq)
+		if tRec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for tunneled %s, got %d", tc.path, tRec.Code)
+		}
+
+		// Allowed locally
+		lReq := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		lReq.Host = "127.0.0.1:9494"
+		lRec := httptest.NewRecorder()
+		h.ServeHTTP(lRec, lReq)
+		if lRec.Code != http.StatusOK || !strings.Contains(lRec.Header().Get("Content-Type"), tc.want) {
+			t.Fatalf("expected 200 %s for %s, got %d ct=%q", tc.want, tc.path, lRec.Code, lRec.Header().Get("Content-Type"))
+		}
+		if tc.path == "/" && !bytes.Contains(lRec.Body.Bytes(), []byte(cfg.AdminSecret)) {
+			t.Fatalf("expected admin secret injected into dashboard HTML")
+		}
+	}
+}
+
+func TestCustomPublicURLHostAllowlist(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	cfg.StaticPublicURL = "https://mcp.ngxc.io.vn"
+	cfg.SetTunnelState("cloudflare", "https://mcp.ngxc.io.vn", "")
+	h := srv.Handler()
+
+	// Matching custom host succeeds with token
+	reqOK := httptest.NewRequest(http.MethodGet, "/mcp/"+cfg.GetToken(), nil)
+	reqOK.Host = "mcp.ngxc.io.vn"
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for allowed public host, got %d", recOK.Code)
+	}
+
+	// Unrelated host is rejected with 403
+	reqBad := httptest.NewRequest(http.MethodGet, "/mcp/"+cfg.GetToken(), nil)
+	reqBad.Host = "evil.example.com"
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for disallowed host, got %d", recBad.Code)
+	}
+}
+
+func TestWorkspaceAdminAPIs(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	h := srv.Handler()
+	dirB := t.TempDir()
+
+	// Add second workspace
+	body := `{"name":"api","path":` + `"` + strings.ReplaceAll(dirB, `\`, `\\`) + `"` + `}`
+	reqAdd := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(body))
+	reqAdd.Host = "127.0.0.1:9494"
+	reqAdd.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqAdd.Header.Set("Content-Type", "application/json")
+	recAdd := httptest.NewRecorder()
+	h.ServeHTTP(recAdd, reqAdd)
+	if recAdd.Code != http.StatusOK || !strings.Contains(recAdd.Body.String(), `"api"`) {
+		t.Fatalf("expected 200 adding workspace, got %d: %s", recAdd.Code, recAdd.Body.String())
+	}
+
+	// MCP tools/call without workspace now fails with isError=true
+	callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_current_project","arguments":{}}}`
+	reqCall := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(callBody))
+	reqCall.Host = "127.0.0.1:9494"
+	recCall := httptest.NewRecorder()
+	h.ServeHTTP(recCall, reqCall)
+	if recCall.Code != http.StatusOK || !strings.Contains(recCall.Body.String(), `"isError":true`) {
+		t.Fatalf("expected isError=true without workspace param, got %d: %s", recCall.Code, recCall.Body.String())
+	}
+
+	// Remove second workspace
+	reqRm := httptest.NewRequest(http.MethodPost, "/api/workspaces/remove", strings.NewReader(`{"name":"api"}`))
+	reqRm.Host = "127.0.0.1:9494"
+	reqRm.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqRm.Header.Set("Content-Type", "application/json")
+	recRm := httptest.NewRecorder()
+	h.ServeHTTP(recRm, reqRm)
+	if recRm.Code != http.StatusOK {
+		t.Fatalf("expected 200 removing workspace, got %d: %s", recRm.Code, recRm.Body.String())
+	}
+
+	// Now single workspace auto-selects without param
+	recCall2 := httptest.NewRecorder()
+	reqCall2 := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(callBody))
+	reqCall2.Host = "127.0.0.1:9494"
+	h.ServeHTTP(recCall2, reqCall2)
+	if recCall2.Code != http.StatusOK || !strings.Contains(recCall2.Body.String(), `"isError":false`) {
+		t.Fatalf("expected isError=false with single workspace, got %d: %s", recCall2.Code, recCall2.Body.String())
+	}
+}
+
+func TestConfigPersistenceAndFailSafeDefaults(t *testing.T) {
+	home := t.TempDir()
+	wsA := t.TempDir()
+	wsB := t.TempDir()
+
+	cfg1, err := config.NewState(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg1.AddWorkspace("alpha", wsA, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg1.AddWorkspace("beta", wsB, false); err != nil {
+		t.Fatal(err)
+	}
+	mode, pub, cf := "none", "https://mcp.ngxc.io.vn", "mcp-gate"
+	if err := cfg1.SetTunnelConfig(&mode, &pub, &cf); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	cfg1.UpdateSettings(&on, &on, &on, &on, []string{"go", "git"})
+
+	// Reload from disk simulating a plain `mcp-gate` restart with no flags.
+	cfg2, err := config.NewState(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := cfg2.Snapshot()
+	if len(snap.Workspaces) != 2 {
+		t.Fatalf("expected 2 persisted workspaces, got %+v", snap.Workspaces)
+	}
+	if snap.TunnelMode != "none" || snap.StaticPublicURL != "https://mcp.ngxc.io.vn" || snap.CloudflareTunnel != "mcp-gate" {
+		t.Fatalf("tunnel config did not persist: mode=%q pub=%q cf=%q", snap.TunnelMode, snap.StaticPublicURL, snap.CloudflareTunnel)
+	}
+	if !snap.ReadOnly || !snap.ShellEnabled {
+		t.Fatalf("expected ReadOnly and ShellEnabled to persist: %+v", snap)
+	}
+	if snap.AllowRawShell || snap.SkipJail {
+		t.Fatalf("dangerous flags must NOT persist across restarts: raw=%v skipJail=%v", snap.AllowRawShell, snap.SkipJail)
+	}
+
+	// Verify /api/set-tunnel rejects cloudflareTunnel without publicUrl.
+	srv := New(cfg2, tools.NewRegistry(cfg2), security.NewOAuthStore(""), tunnel.NewManager(cfg2))
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/set-tunnel", strings.NewReader(`{"mode":"cloudflare","publicUrl":"","cloudflareTunnel":"my-tun"}`))
+	reqBad.Host = "127.0.0.1:9494"
+	reqBad.Header.Set("X-MCP-Gate-Admin", cfg2.AdminSecret)
+	reqBad.Header.Set("Content-Type", "application/json")
+	recBad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when cloudflareTunnel set without publicUrl, got %d: %s", recBad.Code, recBad.Body.String())
+	}
 }

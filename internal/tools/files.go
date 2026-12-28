@@ -90,18 +90,26 @@ func parseLineRangeSpec(spec string) (string, [][2]int, error) {
 	return p, ranges, nil
 }
 
-func (r *Registry) resolve(p string) (string, string, error) {
-	snap := r.cfg.Snapshot()
-	abs, err := security.ResolveInProject(snap.ProjectRoot, p, snap.SkipJail)
+func (r *Registry) resolve(ctx context.Context, p string) (string, string, error) {
+	ws, err := r.workspaceOf(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	return abs, security.RelOf(snap.ProjectRoot, abs), nil
+	snap := r.cfg.Snapshot()
+	abs, err := security.ResolveInProject(ws.Path, p, snap.SkipJail)
+	if err != nil {
+		return "", "", err
+	}
+	return abs, security.RelOf(ws.Path, abs), nil
 }
 
-func (r *Registry) checkWriteAllowed(abs string) error {
+func (r *Registry) checkWriteAllowed(ctx context.Context, abs string) error {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return err
+	}
 	snap := r.cfg.Snapshot()
-	return security.AssertNotGitInternal(snap.ProjectRoot, abs, snap.AllowRawShell && snap.ShellEnabled)
+	return security.AssertNotGitInternal(ws.Path, abs, snap.AllowRawShell && snap.ShellEnabled)
 }
 
 func (r *Registry) fileTools() []ToolDef {
@@ -128,7 +136,7 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				abs, rel, err := r.resolve(a.Path)
+				abs, rel, err := r.resolve(ctx, a.Path)
 				if err != nil {
 					return "", err
 				}
@@ -164,7 +172,7 @@ func (r *Registry) fileTools() []ToolDef {
 					if i > 0 {
 						b.WriteString("\n\n")
 					}
-					abs, rel, err := r.resolve(p)
+					abs, rel, err := r.resolve(ctx, p)
 					if err != nil {
 						fmt.Fprintf(&b, "===== %s =====\n[error] %s", p, err.Error())
 						continue
@@ -224,7 +232,7 @@ func (r *Registry) fileTools() []ToolDef {
 				}
 				var b strings.Builder
 				for _, p := range a.Outlines {
-					abs, rel, err := r.resolve(p)
+					abs, rel, err := r.resolve(ctx, p)
 					if err != nil {
 						fmt.Fprintf(&b, "### Outline: %s\n[error] %s\n\n", p, err.Error())
 						continue
@@ -253,7 +261,7 @@ func (r *Registry) fileTools() []ToolDef {
 					all = append(all, reqSlice{path: p, ranges: ranges})
 				}
 				for _, s := range all {
-					abs, rel, err := r.resolve(s.path)
+					abs, rel, err := r.resolve(ctx, s.path)
 					if err != nil {
 						fmt.Fprintf(&b, "### Slice: %s\n[error] %s\n\n", s.path, err.Error())
 						continue
@@ -295,11 +303,11 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				abs, rel, err := r.resolve(a.Path)
+				abs, rel, err := r.resolve(ctx, a.Path)
 				if err != nil {
 					return "", err
 				}
-				if err := r.checkWriteAllowed(abs); err != nil {
+				if err := r.checkWriteAllowed(ctx, abs); err != nil {
 					return "", err
 				}
 				if err := config.WriteFileAtomic(abs, []byte(a.Content), 0o644); err != nil {
@@ -341,11 +349,11 @@ func (r *Registry) fileTools() []ToolDef {
 				}
 				var out []string
 				for _, f := range a.Files {
-					abs, rel, err := r.resolve(f.Path)
+					abs, rel, err := r.resolve(ctx, f.Path)
 					if err != nil {
 						return "", err
 					}
-					if err := r.checkWriteAllowed(abs); err != nil {
+					if err := r.checkWriteAllowed(ctx, abs); err != nil {
 						return "", err
 					}
 					if err := config.WriteFileAtomic(abs, []byte(f.Content), 0o644); err != nil {
@@ -378,11 +386,11 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				abs, rel, err := r.resolve(a.Path)
+				abs, rel, err := r.resolve(ctx, a.Path)
 				if err != nil {
 					return "", err
 				}
-				if err := r.checkWriteAllowed(abs); err != nil {
+				if err := r.checkWriteAllowed(ctx, abs); err != nil {
 					return "", err
 				}
 				text, err := readTextFile(abs)
@@ -405,7 +413,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "apply_edits",
-			Description: "Atomic multi-file edits supporting hunks (with optional startLine/endLine/replaceAll), create/overwrite, dryRun, bestEffort, and optional verify command (agy-fast style). verify requires Shell enabled.",
+			Description: "Preferred write tool. Atomic multi-file edits supporting hunks (with optional startLine/endLine/replaceAll), create/overwrite, dryRun, bestEffort, diff (±2 context lines), and optional verify command (requires Shell enabled).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -437,12 +445,114 @@ func (r *Registry) fileTools() []ToolDef {
 					},
 					"dryRun":     map[string]any{"type": "boolean"},
 					"bestEffort": map[string]any{"type": "boolean"},
+					"diff":       map[string]any{"type": "boolean"},
 					"verify":     map[string]any{"type": "string"},
 				},
 				"required": []string{"edits"},
 			},
 			Write: true,
 			Run:   r.runApplyEdits,
+		},
+		{
+			Name:        "delete_file",
+			Description: "Delete a file (or directory with recursive: true) inside the project folder.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path":      map[string]any{"type": "string"},
+					"recursive": map[string]any{"type": "boolean"},
+				},
+				"required": []string{"path"},
+			},
+			Write: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					Path      string `json:"path"`
+					Recursive bool   `json:"recursive"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				abs, rel, err := r.resolve(ctx, a.Path)
+				if err != nil {
+					return "", err
+				}
+				if rel == "." {
+					return "", errors.New("refusing to delete project root directory")
+				}
+				if err := r.checkWriteAllowed(ctx, abs); err != nil {
+					return "", err
+				}
+				info, err := os.Lstat(abs)
+				if err != nil {
+					return "", err
+				}
+				if info.IsDir() {
+					if a.Recursive {
+						if err := os.RemoveAll(abs); err != nil {
+							return "", err
+						}
+					} else if err := os.Remove(abs); err != nil {
+						return "", err
+					}
+				} else if err := os.Remove(abs); err != nil {
+					return "", err
+				}
+				return "Deleted " + rel, nil
+			},
+		},
+		{
+			Name:        "move_file",
+			Description: "Rename or move a file or directory inside the project folder.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"from":      map[string]any{"type": "string"},
+					"to":        map[string]any{"type": "string"},
+					"overwrite": map[string]any{"type": "boolean"},
+				},
+				"required": []string{"from", "to"},
+			},
+			Write: true,
+			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
+				a, err := decodeArgs[struct {
+					From      string `json:"from"`
+					To        string `json:"to"`
+					Overwrite bool   `json:"overwrite"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				srcAbs, srcRel, err := r.resolve(ctx, a.From)
+				if err != nil {
+					return "", err
+				}
+				dstAbs, dstRel, err := r.resolve(ctx, a.To)
+				if err != nil {
+					return "", err
+				}
+				if srcRel == "." || dstRel == "." {
+					return "", errors.New("refusing to move project root directory")
+				}
+				if err := r.checkWriteAllowed(ctx, srcAbs); err != nil {
+					return "", err
+				}
+				if err := r.checkWriteAllowed(ctx, dstAbs); err != nil {
+					return "", err
+				}
+				if !a.Overwrite {
+					if _, err := os.Lstat(dstAbs); err == nil {
+						return "", fmt.Errorf("destination already exists: %s (set overwrite: true)", dstRel)
+					}
+				}
+				if err := ensureParentDir(dstAbs); err != nil {
+					return "", err
+				}
+				if err := os.Rename(srcAbs, dstAbs); err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("Moved %s -> %s", srcRel, dstRel), nil
+			},
 		},
 		{
 			Name:        "list_directory",
@@ -461,7 +571,7 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				abs, rel, err := r.resolve(a.Path)
+				abs, rel, err := r.resolve(ctx, a.Path)
 				if err != nil {
 					return "", err
 				}
@@ -506,7 +616,7 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				abs, rel, err := r.resolve(a.Path)
+				abs, rel, err := r.resolve(ctx, a.Path)
 				if err != nil {
 					return "", err
 				}
@@ -550,6 +660,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 		Edits      []editEntry `json:"edits"`
 		DryRun     bool        `json:"dryRun"`
 		BestEffort bool        `json:"bestEffort"`
+		Diff       bool        `json:"diff"`
 		Verify     string      `json:"verify"`
 	}](raw)
 	if err != nil {
@@ -561,6 +672,8 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 	type stagedWrite struct {
 		abs     string
 		rel     string
+		before  string
+		existed bool
 		content []byte
 		summary string
 	}
@@ -568,7 +681,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 	var failures []string
 
 	for _, e := range a.Edits {
-		abs, rel, err := r.resolve(e.Path)
+		abs, rel, err := r.resolve(ctx, e.Path)
 		if err != nil {
 			if a.BestEffort {
 				failures = append(failures, fmt.Sprintf("FAIL %s: %v", e.Path, err))
@@ -576,7 +689,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			}
 			return "", err
 		}
-		if err := r.checkWriteAllowed(abs); err != nil {
+		if err := r.checkWriteAllowed(ctx, abs); err != nil {
 			if a.BestEffort {
 				failures = append(failures, fmt.Sprintf("FAIL %s: %v", rel, err))
 				continue
@@ -592,8 +705,10 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			return "", err
 		}
 		if e.Create != nil {
-			if !e.Overwrite {
-				if _, statErr := os.Stat(abs); statErr == nil {
+			existed := false
+			before := ""
+			if _, statErr := os.Stat(abs); statErr == nil {
+				if !e.Overwrite {
 					err := errors.New("file already exists (set overwrite: true to replace)")
 					if a.BestEffort {
 						failures = append(failures, fmt.Sprintf("FAIL %s: %v", rel, err))
@@ -601,10 +716,16 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 					}
 					return "", err
 				}
+				existed = true
+				if prev, rerr := readTextFile(abs); rerr == nil {
+					before = prev
+				}
 			}
 			staged = append(staged, stagedWrite{
 				abs:     abs,
 				rel:     rel,
+				before:  before,
+				existed: existed,
 				content: []byte(*e.Create),
 				summary: fmt.Sprintf("CREATE %s (%d bytes)", rel, len(*e.Create)),
 			})
@@ -637,6 +758,8 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 		staged = append(staged, stagedWrite{
 			abs:     abs,
 			rel:     rel,
+			before:  orig,
+			existed: true,
 			content: []byte(updated),
 			summary: fmt.Sprintf("EDIT %s (%d hunks)", rel, len(e.Hunks)),
 		})
@@ -647,6 +770,9 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 		report = append(report, "Dry run (no files written):")
 		for _, s := range staged {
 			report = append(report, "  "+s.summary)
+			if a.Diff {
+				report = append(report, buildCompactDiff(s.rel, s.before, string(s.content), s.existed, 2))
+			}
 		}
 	} else {
 		for _, s := range staged {
@@ -658,6 +784,9 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 				continue
 			}
 			report = append(report, "OK   "+s.summary)
+			if a.Diff {
+				report = append(report, buildCompactDiff(s.rel, s.before, string(s.content), s.existed, 2))
+			}
 		}
 	}
 	report = append(report, failures...)
@@ -746,4 +875,89 @@ func replaceOneOrAll(haystack, target, replacement string, all bool, idx int) (s
 
 func ensureParentDir(abs string) error {
 	return os.MkdirAll(filepath.Dir(abs), 0o755)
+}
+
+func buildCompactDiff(rel, before, after string, existed bool, ctxLines int) string {
+	if !existed {
+		lines := strings.Split(after, "\n")
+		limit := len(lines)
+		if limit > 20 {
+			limit = 20
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "--- /dev/null\n+++ %s\n@@ -0,0 +1,%d @@\n", rel, len(lines))
+		for i := 0; i < limit; i++ {
+			b.WriteByte('+')
+			b.WriteString(lines[i])
+			b.WriteByte('\n')
+		}
+		if len(lines) > limit {
+			fmt.Fprintf(&b, "... (+%d more lines)\n", len(lines)-limit)
+		}
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	if before == after {
+		return "(no content change)"
+	}
+	oldLines := strings.Split(before, "\n")
+	newLines := strings.Split(after, "\n")
+	// Trim common prefix and suffix for compact single-block or focused diff output.
+	prefix := 0
+	for prefix < len(oldLines) && prefix < len(newLines) && oldLines[prefix] == newLines[prefix] {
+		prefix++
+	}
+	oldEnd := len(oldLines)
+	newEnd := len(newLines)
+	for oldEnd > prefix && newEnd > prefix && oldLines[oldEnd-1] == newLines[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+	start := prefix - ctxLines
+	if start < 0 {
+		start = 0
+	}
+	oStop := oldEnd + ctxLines
+	if oStop > len(oldLines) {
+		oStop = len(oldLines)
+	}
+	nStop := newEnd + ctxLines
+	if nStop > len(newLines) {
+		nStop = len(newLines)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "--- %s\n+++ %s\n@@ -%d,%d +%d,%d @@\n", rel, rel, start+1, oStop-start, start+1, nStop-start)
+	for i := start; i < prefix; i++ {
+		b.WriteByte(' ')
+		b.WriteString(oldLines[i])
+		b.WriteByte('\n')
+	}
+	maxEmit := 40
+	emitted := 0
+	for i := prefix; i < oldEnd; i++ {
+		if emitted >= maxEmit {
+			fmt.Fprintf(&b, "... (-%d more removed lines)\n", oldEnd-i)
+			break
+		}
+		b.WriteByte('-')
+		b.WriteString(oldLines[i])
+		b.WriteByte('\n')
+		emitted++
+	}
+	emitted = 0
+	for i := prefix; i < newEnd; i++ {
+		if emitted >= maxEmit {
+			fmt.Fprintf(&b, "... (+%d more added lines)\n", newEnd-i)
+			break
+		}
+		b.WriteByte('+')
+		b.WriteString(newLines[i])
+		b.WriteByte('\n')
+		emitted++
+	}
+	for i := oldEnd; i < oStop; i++ {
+		b.WriteByte(' ')
+		b.WriteString(oldLines[i])
+		b.WriteByte('\n')
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }

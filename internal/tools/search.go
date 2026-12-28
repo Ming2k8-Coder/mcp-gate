@@ -29,6 +29,7 @@ type searchQuery struct {
 	Path          string `json:"path"`
 	Glob          string `json:"glob"`
 	CaseSensitive *bool  `json:"caseSensitive"`
+	ContextLines  int    `json:"contextLines"`
 	OutputMode    string `json:"outputMode"` // content | files_with_matches | count
 	MaxResults    int    `json:"maxResults"`
 }
@@ -68,7 +69,7 @@ func (r *Registry) searchTools() []ToolDef {
 		},
 		{
 			Name:        "batch_search",
-			Description: "Run multiple parallel searches in one call (text, regex, glob, fuzzy, or read-only git). Respects .gitignore when rg is installed and caps output size (agy-fast style).",
+			Description: "Preferred search tool. Run multiple parallel searches in one call (text, regex, glob, fuzzy, or read-only git). Supports contextLines (0-10), respects .gitignore via rg/fd when installed, and caps output size.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -82,6 +83,7 @@ func (r *Registry) searchTools() []ToolDef {
 								"path":          map[string]any{"type": "string"},
 								"glob":          map[string]any{"type": "string"},
 								"caseSensitive": map[string]any{"type": "boolean"},
+								"contextLines":  map[string]any{"type": "integer"},
 								"outputMode":    map[string]any{"type": "string", "enum": []string{"content", "files_with_matches", "count"}},
 								"maxResults":    map[string]any{"type": "integer"},
 							},
@@ -156,33 +158,36 @@ func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, err
 	case "git":
 		return r.runReadOnlyGitQuery(ctx, q.Pattern)
 	case "glob":
-		base, _, err := r.resolve(q.Path)
+		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
 			return "", err
 		}
-		return r.runGlobSearch(base, q.Pattern, maxRes)
+		return r.runGlobSearch(ctx, base, q.Pattern, maxRes)
 	case "fuzzy":
-		base, _, err := r.resolve(q.Path)
+		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
 			return "", err
 		}
-		return r.runFuzzySearch(base, q.Pattern, maxRes)
+		return r.runFuzzySearch(ctx, base, q.Pattern, maxRes)
 	case "text", "regex":
-		base, _, err := r.resolve(q.Path)
+		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
 			return "", err
 		}
 		if rgPath, err := exec.LookPath("rg"); err == nil {
 			return r.runRipgrep(ctx, rgPath, base, q, caseSensitive, maxRes)
 		}
-		return r.runGoSearch(base, q, caseSensitive, maxRes)
+		return r.runGoSearch(ctx, base, q, caseSensitive, maxRes)
 	default:
 		return "", fmt.Errorf("unknown search type %q (expected text, regex, glob, fuzzy, or git)", q.Type)
 	}
 }
 
 func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q searchQuery, caseSensitive bool, maxRes int) (string, error) {
-	snap := r.cfg.Snapshot()
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return "", err
+	}
 	args := []string{"--no-config", "--no-heading", "--color=never"}
 	if q.Type == "text" {
 		args = append(args, "--fixed-strings")
@@ -201,16 +206,23 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	if q.Glob != "" {
 		args = append(args, "--glob", q.Glob)
 	}
+	if q.ContextLines > 0 && q.OutputMode != "files_with_matches" && q.OutputMode != "count" {
+		cl := q.ContextLines
+		if cl > 10 {
+			cl = 10
+		}
+		args = append(args, "-C", fmt.Sprintf("%d", cl))
+	}
 	args = append(args, "--max-filesize", "2M", "--", q.Pattern, base)
 
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, rgPath, args...)
-	cmd.Dir = snap.ProjectRoot
+	cmd.Dir = ws.Path
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
 			return "No matches.", nil
@@ -224,7 +236,7 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	if len(lines) == 0 || (len(lines) == 1 && lines[0] == "") {
 		return "No matches.", nil
 	}
-	rootPrefix := snap.ProjectRoot + string(filepath.Separator)
+	rootPrefix := ws.Path + string(filepath.Separator)
 	var out []string
 	for _, l := range lines {
 		l = strings.TrimPrefix(l, rootPrefix)
@@ -240,8 +252,11 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	return strings.Join(out, "\n"), nil
 }
 
-func (r *Registry) runGoSearch(base string, q searchQuery, caseSensitive bool, maxRes int) (string, error) {
-	snap := r.cfg.Snapshot()
+func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, caseSensitive bool, maxRes int) (string, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return "", err
+	}
 	var re *regexp.Regexp
 	if q.Type == "regex" {
 		pat := q.Pattern
@@ -258,10 +273,10 @@ func (r *Registry) runGoSearch(base string, q searchQuery, caseSensitive bool, m
 	if !caseSensitive {
 		needle = strings.ToLower(needle)
 	}
-	files := walkProjectFiles(base, 5000)
+	files := listProjectFiles(ctx, base, 5000)
 	var hits []string
 	for _, f := range files {
-		rel := security.RelOf(snap.ProjectRoot, f)
+		rel := security.RelOf(ws.Path, f)
 		if q.Glob != "" && !matchGlob(rel, q.Glob) {
 			continue
 		}
@@ -293,7 +308,30 @@ func (r *Registry) runGoSearch(base string, q searchQuery, caseSensitive bool, m
 				break
 			}
 			if q.OutputMode != "count" {
-				hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, truncateRunes(strings.TrimSpace(line), 200)))
+				if q.ContextLines > 0 {
+					cl := q.ContextLines
+					if cl > 10 {
+						cl = 10
+					}
+					st := i - cl
+					if st < 0 {
+						st = 0
+					}
+					en := i + cl
+					if en >= len(lines) {
+						en = len(lines) - 1
+					}
+					for k := st; k <= en; k++ {
+						sep := "-"
+						if k == i {
+							sep = ":"
+						}
+						hits = append(hits, fmt.Sprintf("%s%s%d%s %s", rel, sep, k+1, sep, truncateRunes(strings.TrimSpace(lines[k]), 200)))
+					}
+					hits = append(hits, "--")
+				} else {
+					hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, truncateRunes(strings.TrimSpace(line), 200)))
+				}
 				if len(hits) >= maxRes {
 					return strings.Join(hits, "\n"), nil
 				}
@@ -312,12 +350,15 @@ func (r *Registry) runGoSearch(base string, q searchQuery, caseSensitive bool, m
 	return strings.Join(hits, "\n"), nil
 }
 
-func (r *Registry) runGlobSearch(base, pattern string, maxRes int) (string, error) {
-	snap := r.cfg.Snapshot()
-	files := walkProjectFiles(base, 10000)
+func (r *Registry) runGlobSearch(ctx context.Context, base, pattern string, maxRes int) (string, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return "", err
+	}
+	files := listProjectFiles(ctx, base, 10000)
 	var hits []string
 	for _, f := range files {
-		rel := security.RelOf(snap.ProjectRoot, f)
+		rel := security.RelOf(ws.Path, f)
 		if matchGlob(rel, pattern) || matchGlob(filepath.Base(rel), pattern) {
 			hits = append(hits, rel)
 			if len(hits) >= maxRes {
@@ -331,8 +372,11 @@ func (r *Registry) runGlobSearch(base, pattern string, maxRes int) (string, erro
 	return strings.Join(hits, "\n"), nil
 }
 
-func (r *Registry) runFuzzySearch(base, pattern string, maxRes int) (string, error) {
-	snap := r.cfg.Snapshot()
+func (r *Registry) runFuzzySearch(ctx context.Context, base, pattern string, maxRes int) (string, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return "", err
+	}
 	needle := strings.ToLower(strings.TrimSpace(pattern))
 	if needle == "" {
 		return "No matches.", nil
@@ -342,8 +386,8 @@ func (r *Registry) runFuzzySearch(base, pattern string, maxRes int) (string, err
 		score int
 	}
 	var matches []scored
-	for _, f := range walkProjectFiles(base, 10000) {
-		rel := security.RelOf(snap.ProjectRoot, f)
+	for _, f := range listProjectFiles(ctx, base, 10000) {
+		rel := security.RelOf(ws.Path, f)
 		s := fuzzyScore(strings.ToLower(rel), strings.ToLower(filepath.Base(rel)), needle)
 		if s > 0 {
 			matches = append(matches, scored{rel: rel, score: s})
@@ -385,6 +429,27 @@ func fuzzyScore(full, base, needle string) int {
 		return 200 - len(full)
 	}
 	return 0
+}
+
+func listProjectFiles(ctx context.Context, base string, limit int) []string {
+	if fdPath, err := exec.LookPath("fd"); err == nil {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(cctx, fdPath, "--color=never", "--type", "f", ".", base)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if cmd.Run() == nil {
+			raw := strings.TrimSpace(out.String())
+			if raw != "" {
+				lines := strings.Split(raw, "\n")
+				if len(lines) > limit {
+					lines = lines[:limit]
+				}
+				return lines
+			}
+		}
+	}
+	return walkProjectFiles(base, limit)
 }
 
 func walkProjectFiles(base string, limit int) []string {

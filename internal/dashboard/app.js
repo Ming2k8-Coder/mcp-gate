@@ -1,0 +1,431 @@
+(() => {
+  'use strict';
+
+  const meta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const ADMIN = meta ? meta.content : '';
+  let reveal = false;
+  let realMcpUrl = '';
+  let tunCfgDirty = false;
+
+  const $ = (id) => document.getElementById(id);
+  const THEME_KEY = 'mcp-gate-theme';
+  const colorSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function effectiveTheme() {
+    const saved = document.documentElement.dataset.theme;
+    if (saved === 'dark' || saved === 'light') return saved;
+    return colorSchemeMedia.matches ? 'dark' : 'light';
+  }
+
+  function syncThemeBtn() {
+    const btn = $('themeBtn');
+    if (!btn) return;
+    const mode = effectiveTheme();
+    btn.textContent = mode === 'dark' ? 'Dark' : 'Light';
+    btn.title = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  }
+
+  function initTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch (_) {}
+    syncThemeBtn();
+  }
+
+  function toggleTheme() {
+    const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (_) {}
+    syncThemeBtn();
+  }
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[c]));
+  }
+
+  function hdrs(json) {
+    return json
+      ? { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': ADMIN }
+      : { 'X-MCP-Gate-Admin': ADMIN };
+  }
+
+  function renderUrl() {
+    const el = $('mcpUrl');
+    if (!realMcpUrl) {
+      el.value = '(waiting for tunnel URL...)';
+      return;
+    }
+    el.value = reveal
+      ? realMcpUrl
+      : realMcpUrl.replace(/(\/mcp\/)[^/?#]+/, '$1••••••••••••');
+  }
+
+  function toggleReveal() {
+    reveal = !reveal;
+    $('revealBtn').textContent = reveal ? 'Hide' : 'Show';
+    renderUrl();
+  }
+
+  function flashBtn(btn, label) {
+    if (!btn) return;
+    const orig = btn.dataset.orig || btn.textContent;
+    btn.dataset.orig = orig;
+    if (btn._flashTimer) clearTimeout(btn._flashTimer);
+    btn.textContent = label;
+    btn._flashTimer = setTimeout(() => {
+      btn.textContent = orig;
+      btn._flashTimer = null;
+    }, 1400);
+  }
+
+  async function copyText(text, btn) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      flashBtn(btn, 'Copied!');
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      flashBtn(btn, 'Copied!');
+    }
+  }
+
+  function copyLink(btn) {
+    copyText(realMcpUrl, btn);
+  }
+
+  function copyToken(btn) {
+    const m = realMcpUrl.match(/\/mcp\/([^/?#]+)/);
+    if (!m) return;
+    copyText(decodeURIComponent(m[1]), btn);
+  }
+
+  function fmtUptime(s) {
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+    return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return String(iso).slice(11, 19);
+    return dt.toLocaleTimeString('en-GB', { hour12: false });
+  }
+
+  function fmtDuration(c) {
+    if (typeof c.us === 'number' && c.us > 0 && c.us < 1000) {
+      return c.us + 'µs';
+    }
+    if (typeof c.us === 'number' && c.us >= 1000 && c.us < 10000) {
+      return (c.us / 1000).toFixed(1) + 'ms';
+    }
+    return (c.ms || 0) + 'ms';
+  }
+
+  function fmtTokens(c) {
+    if (typeof c.accessTokens === 'number' || typeof c.refreshTokens === 'number') {
+      return (c.accessTokens || 0) + 'A / ' + (c.refreshTokens || 0) + 'R';
+    }
+    return String(c.tokens ?? 0);
+  }
+
+  async function setTunnel(mode) {
+    realMcpUrl = '';
+    renderUrl();
+    const r = await fetch('/api/set-tunnel', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ mode }),
+    });
+    const d = await r.json();
+    $('tunErr').textContent = d.success ? '' : (d.error || 'Failed');
+    tick();
+  }
+
+  async function saveTunnelConfig(btn) {
+    const publicUrl = $('publicUrlInput').value.trim();
+    const cloudflareTunnel = $('cfTunnelInput').value.trim();
+    const r = await fetch('/api/set-tunnel', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ publicUrl, cloudflareTunnel }),
+    });
+    const d = await r.json();
+    $('tunErr').textContent = d.success ? '' : (d.error || 'Failed');
+    if (d.success) {
+      tunCfgDirty = false;
+      flashBtn(btn, 'Saved!');
+    }
+    tick();
+  }
+
+  async function addWorkspace(overridePath) {
+    const p = (overridePath || $('projectPath').value).trim();
+    const name = overridePath ? '' : $('wsName').value.trim();
+    if (!p) return;
+    const r = await fetch('/api/workspaces', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ name, path: p }),
+    });
+    const d = await r.json();
+    $('projMsg').textContent = d.success ? '' : (d.error || 'Failed');
+    if (d.success && !overridePath) {
+      $('wsName').value = '';
+      $('projectPath').value = '';
+    }
+    tick();
+  }
+
+  async function removeWorkspace(name) {
+    if (!name) return;
+    const r = await fetch('/api/workspaces/remove', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ name }),
+    });
+    const d = await r.json();
+    $('projMsg').textContent = d.success ? '' : (d.error || 'Failed');
+    tick();
+  }
+
+  async function saveSetting(key, val) {
+    const body = {};
+    body[key] = val;
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify(body),
+    });
+    tick();
+  }
+
+  async function confirmToggle(el, key, val, msg) {
+    if (val && !confirm(msg)) {
+      el.checked = false;
+      return;
+    }
+    await saveSetting(key, val);
+  }
+
+  async function saveAllowlist() {
+    const raw = $('allowlist').value;
+    const list = raw.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ allowedCommands: list }),
+    });
+    tick();
+  }
+
+  async function stopJob(id) {
+    await fetch('/api/stop-job', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ id }),
+    });
+    tick();
+  }
+
+  async function revokeClient(id) {
+    await fetch('/api/oauth/revoke', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ clientId: id }),
+    });
+    tick();
+  }
+
+  async function tick() {
+    try {
+      const r = await fetch('/api/dashboard', { headers: hdrs(false) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+
+      $('statusDot').className = 'dot';
+      $('statusText').textContent =
+        'ONLINE v' + d.version +
+        (d.readOnly ? ' · RO' : '') +
+        (d.shellEnabled
+          ? (d.allowRawShell ? ' · RAW SHELL' : ' · SHELL ALLOWLIST')
+          : ' · SHELL OFF');
+      $('uptimePill').textContent = 'Uptime: ' + fmtUptime(d.uptimeSec);
+
+      $('jailBanner').style.display = d.skipJail ? 'block' : 'none';
+      $('rawBanner').style.display = (d.shellEnabled && d.allowRawShell) ? 'block' : 'none';
+
+      realMcpUrl = d.mcpUrl || d.localMcpUrl || '';
+      renderUrl();
+      const pubIn = $('publicUrlInput');
+      if (pubIn && !tunCfgDirty && document.activeElement !== pubIn) pubIn.value = d.staticPublicUrl || '';
+      const cfIn = $('cfTunnelInput');
+      if (cfIn && !tunCfgDirty && document.activeElement !== cfIn) cfIn.value = d.cloudflareTunnel || '';
+      if (d.configFile && $('cfgFilePath')) $('cfgFilePath').textContent = d.configFile;
+      $('tunErr').textContent = d.tunnelError || '';
+      $('tunCF').classList.toggle('active', d.tunnelMode === 'cloudflare');
+      $('tunTS').classList.toggle('active', d.tunnelMode === 'funnel');
+      $('tunNone').classList.toggle('active', d.tunnelMode === 'none');
+
+      $('stTools').textContent = d.toolsCount;
+      $('stCalls').textContent = d.totalCalls;
+      $('stErrors').textContent = d.totalErrors;
+      $('stSessions').textContent = d.sseSessions;
+      $('stClients').textContent = (d.oauthClients || []).length;
+
+      $('togRO').checked = d.readOnly;
+      $('togShell').checked = d.shellEnabled;
+      $('togRaw').checked = d.allowRawShell;
+      $('togJail').checked = d.skipJail;
+
+      const al = $('allowlist');
+      if (document.activeElement !== al) al.value = (d.allowedCommands || []).join(', ');
+
+      const workspaces = d.workspaces || [];
+      const wsPaths = new Set(workspaces.map((w) => w.path));
+      $('wsModePill').textContent = d.workspaceRequired
+        ? workspaces.length + ' · param required'
+        : (workspaces.length === 1 ? '1 · optional' : '0 registered');
+
+      $('wsList').innerHTML = workspaces.length ? workspaces.map((w) =>
+        '<div class="ws-item">' +
+          '<div class="ws-meta">' +
+            '<span class="ws-badge mono">' + esc(w.name) + '</span>' +
+            '<span class="ws-path mono" title="' + esc(w.path) + '">' + esc(w.path) + '</span>' +
+          '</div>' +
+          '<button class="danger ws-rm-btn" data-ws-remove="' + esc(w.name) + '"' +
+          (workspaces.length <= 1 ? ' disabled title="Cannot remove the only workspace"' : '') +
+          '>Remove</button>' +
+        '</div>'
+      ).join('') : '<div class="muted">No workspaces registered.</div>';
+
+      const extraRecents = (d.recentProjects || []).filter((p) => !wsPaths.has(p)).slice(0, 4);
+      $('recents').innerHTML = extraRecents.length ? extraRecents.map((p) =>
+        '<button class="recent-btn" data-project="' + esc(p) + '"><span>' + esc(p) + '</span><span>+ ADD</span></button>'
+      ).join('') : '';
+
+      const pend = d.oauthPending || [];
+      $('oauthPending').innerHTML = pend.length ? pend.map((p) =>
+        '<div class="row pending-item"><span class="mono">' +
+        esc(p.ClientName || p.ClientID) + ' → ' + esc(p.RedirectURI) + '</span></div>'
+      ).join('') : '';
+
+      const clients = d.oauthClients || [];
+      $('oauthBody').innerHTML = clients.length ? clients.map((c) =>
+        '<tr><td class="mono">' + esc(c.clientId) + '</td><td>' + esc(c.clientName || '-') +
+        '</td><td>' + esc(c.authMethod) + '</td><td>' + esc(fmtTokens(c)) +
+        '</td><td><button class="danger" data-revoke="' + esc(c.clientId) + '">Revoke</button></td></tr>'
+      ).join('') : '<tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr>';
+
+      const jobs = d.jobs || [];
+      $('jobsCard').style.display = jobs.length ? 'block' : 'none';
+      $('jobsBody').innerHTML = jobs.map((j) =>
+        '<tr><td class="mono">' + esc(j.id) + '</td><td class="mono muted">' + esc(j.workspace || '-') +
+        '</td><td class="mono">' + esc(j.command) +
+        '</td><td>' + esc(j.status) + '</td><td>' +
+        (j.status === 'running'
+          ? '<button class="danger" data-stop-job="' + esc(j.id) + '">Stop</button>'
+          : '') +
+        '</td></tr>'
+      ).join('');
+
+      const calls = d.recentCalls || [];
+      $('callsBody').innerHTML = calls.length ? calls.slice(0, 30).map((c) =>
+        '<tr><td class="muted mono">' + esc(fmtTime(c.ts)) +
+        '</td><td class="mono muted">' + esc(c.workspace || '-') +
+        '</td><td class="mono">' + esc(c.tool) + '</td><td class="' +
+        (c.ok ? 'ok' : 'fail') + '">' + (c.ok ? 'OK' : 'ERR') +
+        '</td><td class="muted">' + esc(fmtDuration(c)) + '</td><td class="muted mono">' +
+        esc(c.detail || '') + '</td></tr>'
+      ).join('') : '<tr><td colspan="6" class="muted">No tool calls yet.</td></tr>';
+    } catch (_) {
+      $('statusDot').className = 'dot err';
+      $('statusText').textContent = 'DISCONNECTED';
+    }
+  }
+
+  // Static event bindings
+  $('themeBtn').addEventListener('click', toggleTheme);
+  if (colorSchemeMedia.addEventListener) {
+    colorSchemeMedia.addEventListener('change', syncThemeBtn);
+  }
+  document.querySelectorAll('[data-tunnel]').forEach((btn) => {
+    btn.addEventListener('click', () => setTunnel(btn.dataset.tunnel));
+  });
+  $('revealBtn').addEventListener('click', toggleReveal);
+  $('copyTokBtn').addEventListener('click', (e) => copyToken(e.currentTarget));
+  $('copyLinkBtn').addEventListener('click', (e) => copyLink(e.currentTarget));
+  $('saveTunCfgBtn').addEventListener('click', (e) => saveTunnelConfig(e.currentTarget));
+  $('publicUrlInput').addEventListener('input', () => { tunCfgDirty = true; });
+  $('cfTunnelInput').addEventListener('input', () => { tunCfgDirty = true; });
+  $('publicUrlInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveTunnelConfig($('saveTunCfgBtn'));
+  });
+  $('cfTunnelInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveTunnelConfig($('saveTunCfgBtn'));
+  });
+  $('addWsBtn').addEventListener('click', () => addWorkspace());
+  $('projectPath').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addWorkspace();
+  });
+  $('wsName').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addWorkspace();
+  });
+  $('togRO').addEventListener('change', (e) => saveSetting('readOnly', e.target.checked));
+  $('togShell').addEventListener('change', (e) => saveSetting('shellEnabled', e.target.checked));
+  $('togRaw').addEventListener('change', (e) =>
+    confirmToggle(
+      e.target,
+      'allowRawShell',
+      e.target.checked,
+      'Enable Raw Shell (/bin/sh -c)? Any command can run on this machine.'
+    )
+  );
+  $('togJail').addEventListener('change', (e) =>
+    confirmToggle(
+      e.target,
+      'skipJail',
+      e.target.checked,
+      'Disable Folder Jail? AI clients will access your entire filesystem.'
+    )
+  );
+  $('saveAllowlistBtn').addEventListener('click', saveAllowlist);
+
+  // Delegated listeners for dynamically rendered lists
+  $('wsList').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-ws-remove]');
+    if (btn) removeWorkspace(btn.dataset.wsRemove);
+  });
+  $('recents').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-project]');
+    if (btn) addWorkspace(btn.dataset.project);
+  });
+  $('oauthBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-revoke]');
+    if (btn) revokeClient(btn.dataset.revoke);
+  });
+  $('jobsBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-stop-job]');
+    if (btn) stopJob(btn.dataset.stopJob);
+  });
+
+  initTheme();
+  tick();
+  setInterval(tick, 2000);
+})();

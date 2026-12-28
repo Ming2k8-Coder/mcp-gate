@@ -151,7 +151,7 @@ func (r *Registry) outlineTools() []ToolDef {
 				}
 				var b strings.Builder
 				for _, p := range a.Paths {
-					abs, rel, err := r.resolve(p)
+					abs, rel, err := r.resolve(ctx, p)
 					if err != nil {
 						fmt.Fprintf(&b, "### %s\n[error] %s\n\n", p, err.Error())
 						continue

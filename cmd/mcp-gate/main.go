@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -25,25 +24,25 @@ import (
 
 var version = config.Version
 
-func main() {
-	var (
-		port          = flag.Int("port", 9494, "local listen port on 127.0.0.1")
-		tokenFlag     = flag.String("token", "", "explicit master token (or MCP_GATE_TOKEN env)")
-		rotateToken   = flag.Bool("rotate-token", false, "generate and persist a new master token")
-		readOnly      = flag.Bool("read-only", false, "block all file writes")
-		enableShell   = flag.Bool("enable-shell", false, "enable shell tools (allowlist mode by default)")
-		allowRawShell = flag.Bool("allow-raw-shell", false, "allow arbitrary /bin/sh -c execution when shell is enabled")
-		skipJail      = flag.Bool("dangerously-skip-jail", false, "disable project folder jail (full filesystem access)")
-		noTunnel      = flag.Bool("no-tunnel", false, "local only, do not start tunnel")
-		useCloudflare = flag.Bool("cloudflare", false, "force Cloudflare quick tunnel")
-		useFunnel     = flag.Bool("funnel", false, "force Tailscale Funnel tunnel")
-		noOpen        = flag.Bool("no-open", false, "do not open browser automatically")
-		showVersion   = flag.Bool("version", false, "print version and exit")
-	)
-	flag.Parse()
+func printVersion() {
+	fmt.Printf("mcp-gate %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+}
 
-	if *showVersion {
-		fmt.Printf("mcp-gate %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+func main() {
+	if len(os.Args) > 1 && isDaemonSubcommand(os.Args[1]) {
+		os.Exit(runDaemonSubcommand(os.Args[1], os.Args[2:]))
+	}
+	opts, err := parseCLIWithEnv(os.Args[1:], os.Getenv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'mcp-gate --help' for usage.\n", err)
+		os.Exit(2)
+	}
+	if opts.ShowHelp {
+		printUsage(os.Stdout)
+		return
+	}
+	if opts.ShowVersion {
+		printVersion()
 		return
 	}
 
@@ -53,61 +52,114 @@ func main() {
 	}
 	stopPreviousInstance(cfg.PIDFile)
 
-	explicitToken := *tokenFlag
+	explicitToken := opts.Token
 	if explicitToken == "" {
 		explicitToken = os.Getenv("MCP_GATE_TOKEN")
 	}
-	if _, err := cfg.LoadOrCreateToken(explicitToken, *rotateToken); err != nil {
+	if _, err := cfg.LoadOrCreateToken(explicitToken, opts.RotateToken); err != nil {
 		fatal(err)
 	}
 
-	// Determine project directory from positional argument or cwd.
-	projectArg := ""
-	if flag.NArg() > 0 {
-		projectArg = flag.Arg(0)
+	// Register project workspaces from --project flags, positional arg, persisted config, or cwd.
+	for _, spec := range opts.Projects {
+		if _, err := cfg.AddWorkspace(spec.Name, spec.Path, true); err != nil {
+			fatal(err)
+		}
 	}
-	if projectArg == "" {
+	if opts.ProjectDir != "" {
+		if _, err := cfg.AddWorkspace("", opts.ProjectDir, false); err != nil {
+			fatal(err)
+		}
+	} else if len(cfg.ListWorkspaces()) == 0 {
 		if cwd, err := os.Getwd(); err == nil {
-			if *skipJail {
+			projectArg := cwd
+			if opts.SkipJail {
 				projectArg = filepath.VolumeName(cwd) + string(filepath.Separator)
-			} else {
-				projectArg = cwd
+			}
+			if _, err := cfg.AddWorkspace("", projectArg, false); err != nil {
+				fatal(err)
 			}
 		}
 	}
-	if _, err := cfg.SetProject(projectArg); err != nil {
-		fatal(err)
-	}
 
-	// Apply startup flags without overwriting persisted allowlist.
-	ro := *readOnly || os.Getenv("MCP_GATE_READ_ONLY") == "1"
-	sh := *enableShell || os.Getenv("MCP_GATE_ENABLE_SHELL") == "1"
-	raw := *allowRawShell || os.Getenv("MCP_GATE_ALLOW_RAW_SHELL") == "1"
-	jail := *skipJail || os.Getenv("MCP_GATE_SKIP_JAIL") == "1"
-	cfg.UpdateSettings(&ro, &sh, &raw, &jail, nil)
+	// Apply startup flags/env overrides only when explicitly set so persisted
+	// safe preferences in ~/.mcp-gate/config.json survive plain restarts.
+	var roPtr, shPtr, rawPtr, jailPtr *bool
+	if opts.ReadOnly || os.Getenv("MCP_GATE_READ_ONLY") == "1" {
+		v := true
+		roPtr = &v
+	}
+	if opts.EnableShell || os.Getenv("MCP_GATE_ENABLE_SHELL") == "1" {
+		v := true
+		shPtr = &v
+	}
+	if opts.AllowRawShell || os.Getenv("MCP_GATE_ALLOW_RAW_SHELL") == "1" {
+		v := true
+		rawPtr = &v
+	}
+	if opts.SkipJail || os.Getenv("MCP_GATE_SKIP_JAIL") == "1" {
+		v := true
+		jailPtr = &v
+	}
+	cfg.UpdateSettings(roPtr, shPtr, rawPtr, jailPtr, nil)
+	snap := cfg.Snapshot()
+	ro, sh, raw, jail := snap.ReadOnly, snap.ShellEnabled, snap.AllowRawShell, snap.SkipJail
+	_ = ro
 
 	cfg.FunnelHost = os.Getenv("MCP_GATE_FUNNEL_HOST")
 
-	// Tunnel mode override.
-	mode := cfg.Snapshot().TunnelMode
-	if envMode := os.Getenv("MCP_GATE_TUNNEL"); envMode != "" {
-		mode = envMode
+	var pubPtr, cfPtr, modePtr *string
+	pubURL := opts.PublicURL
+	if pubURL == "" {
+		if envPub := strings.TrimSpace(os.Getenv("MCP_GATE_PUBLIC_URL")); envPub != "" {
+			clean, err := validatePublicURL(envPub)
+			if err != nil {
+				fatal(err)
+			}
+			pubURL = clean
+		}
 	}
-	if *noTunnel {
-		mode = "none"
-	} else if *useCloudflare {
-		mode = "cloudflare"
-	} else if *useFunnel {
-		mode = "funnel"
+	if pubURL != "" {
+		pubPtr = &pubURL
+	}
+	cfTunnel := opts.CloudflareTunnel
+	if cfTunnel == "" {
+		cfTunnel = strings.TrimSpace(os.Getenv("MCP_GATE_CF_TUNNEL"))
+	}
+	if cfTunnel != "" {
+		cfPtr = &cfTunnel
 	}
 
+	// Tunnel mode override (CLI > env > persisted config).
+	mode := snap.TunnelMode
+	if envMode := os.Getenv("MCP_GATE_TUNNEL"); envMode != "" {
+		mode = envMode
+		modePtr = &mode
+	}
+	if opts.TunnelMode != "" {
+		mode = opts.TunnelMode
+		modePtr = &mode
+	}
+	if cfTunnel != "" && mode != "cloudflare" {
+		mode = "cloudflare"
+		modePtr = &mode
+	}
+	if pubPtr != nil || cfPtr != nil || modePtr != nil {
+		if err := cfg.SetTunnelConfig(modePtr, pubPtr, cfPtr); err != nil {
+			fatal(err)
+		}
+	}
+	snap = cfg.Snapshot()
+	mode = snap.TunnelMode
+	pubURL = snap.StaticPublicURL
+
 	// Pick free port starting from requested port.
-	ln, actualPort, err := listenFreePort(*port)
+	ln, actualPort, err := listenFreePort(opts.Port)
 	if err != nil {
 		fatal(err)
 	}
 	cfg.Port = actualPort
-	cfg.SetTunnelState(mode, "", "")
+	cfg.SetTunnelState(mode, pubURL, "")
 
 	// Write PID file safely (never kill unrelated processes on the port).
 	_ = config.WriteFileAtomic(cfg.PIDFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
@@ -125,8 +177,17 @@ func main() {
 
 	dashURL := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
 	fmt.Printf("mcp-gate v%s (Go static build)\n", version)
-	fmt.Printf("Project:   %s\n", cfg.GetProjectRoot())
+	wsList := cfg.ListWorkspaces()
+	if len(wsList) == 1 {
+		fmt.Printf("Workspace: %s (%s)\n", wsList[0].Name, wsList[0].Path)
+	} else {
+		fmt.Printf("Workspaces (%d, workspace param required on tool calls):\n", len(wsList))
+		for _, ws := range wsList {
+			fmt.Printf("  - %s: %s\n", ws.Name, ws.Path)
+		}
+	}
 	fmt.Printf("Dashboard: %s\n", dashURL)
+	fmt.Printf("Config:    %s\n", cfg.ConfigFile)
 	fmt.Printf("Local MCP: http://127.0.0.1:%d/mcp/<token> (token stored in %s)\n", actualPort, cfg.TokenFile)
 	if jail {
 		fmt.Println("WARNING: --dangerously-skip-jail is ON. AI can access the entire filesystem.")
@@ -146,7 +207,7 @@ func main() {
 		}
 	}()
 
-	if !*noOpen {
+	if !opts.NoOpen {
 		go func() {
 			time.Sleep(500 * time.Millisecond)
 			openBrowser(dashURL)
@@ -183,25 +244,11 @@ func listenFreePort(start int) (net.Listener, int, error) {
 }
 
 func stopPreviousInstance(pidFile string) {
-	raw, err := os.ReadFile(pidFile)
-	if err != nil {
+	pid, alive := readLivePID(pidFile)
+	if !alive {
 		return
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 || pid == os.Getpid() {
-		return
-	}
-	// On Linux verify cmdline mentions mcp-gate before sending SIGTERM.
-	if runtime.GOOS == "linux" {
-		cmd, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-		if err != nil || !strings.Contains(string(cmd), "mcp-gate") {
-			return
-		}
-	}
-	if proc, err := os.FindProcess(pid); err == nil {
-		_ = proc.Signal(syscall.SIGTERM)
-		time.Sleep(250 * time.Millisecond)
-	}
+	_ = terminatePID(pid, pidFile, 2*time.Second)
 }
 
 func openBrowser(url string) {

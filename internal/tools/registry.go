@@ -5,11 +5,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"mcp-gate/internal/config"
 )
+
+type workspaceCtxKey struct{}
+
+// WithWorkspace binds a resolved workspace to a tool execution context.
+func WithWorkspace(ctx context.Context, ws config.Workspace) context.Context {
+	return context.WithValue(ctx, workspaceCtxKey{}, ws)
+}
+
+// WorkspaceFromContext extracts a workspace bound to ctx, if any.
+func WorkspaceFromContext(ctx context.Context) (config.Workspace, bool) {
+	ws, ok := ctx.Value(workspaceCtxKey{}).(config.Workspace)
+	return ws, ok && ws.Path != ""
+}
 
 type ToolMeta struct {
 	Name        string         `json:"name"`
@@ -26,15 +42,18 @@ type ToolDef struct {
 	Write       bool
 	Shell       bool
 	OpenWorld   bool
+	NoWorkspace bool
 	Run         func(ctx context.Context, raw json.RawMessage) (string, error)
 }
 
 type CallRecord struct {
-	TS     string `json:"ts"`
-	Tool   string `json:"tool"`
-	OK     bool   `json:"ok"`
-	MS     int64  `json:"ms"`
-	Detail string `json:"detail,omitempty"`
+	TS        string `json:"ts"`
+	Tool      string `json:"tool"`
+	Workspace string `json:"workspace,omitempty"`
+	OK        bool   `json:"ok"`
+	MS        int64  `json:"ms"`
+	US        int64  `json:"us"`
+	Detail    string `json:"detail,omitempty"`
 }
 
 type StatsSnapshot struct {
@@ -83,15 +102,39 @@ func (r *Registry) registerAll() {
 
 func (r *Registry) List() []ToolMeta {
 	snap := r.cfg.Snapshot()
+	multiWS := len(snap.Workspaces) > 1
+	wsNames := make([]string, len(snap.Workspaces))
+	for i, w := range snap.Workspaces {
+		wsNames[i] = w.Name
+	}
+	var wsDesc string
+	if multiWS {
+		wsDesc = fmt.Sprintf("Target workspace name (required when multiple workspaces are registered). Available: %s. Call list_workspaces for full paths.", strings.Join(wsNames, ", "))
+	} else if len(wsNames) == 1 {
+		wsDesc = fmt.Sprintf("Optional workspace name (defaults to %q when only one workspace is registered).", wsNames[0])
+	} else {
+		wsDesc = "Target workspace name."
+	}
+
 	out := make([]ToolMeta, 0, len(r.tools))
 	for _, t := range r.tools {
 		if t.Name == "set_project" && !snap.SkipJail {
 			continue
 		}
+		schema := t.InputSchema
+		if !t.NoWorkspace {
+			schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
+		} else if t.Name == "list_jobs" {
+			filterDesc := "Optional workspace name filter."
+			if len(wsNames) > 0 {
+				filterDesc = fmt.Sprintf("Optional workspace name filter. Available: %s.", strings.Join(wsNames, ", "))
+			}
+			schema = withWorkspaceSchema(t.InputSchema, filterDesc, false)
+		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
 			Description: t.Description,
-			InputSchema: t.InputSchema,
+			InputSchema: schema,
 			Annotations: map[string]any{
 				"readOnlyHint":    t.ReadOnly,
 				"destructiveHint": !t.ReadOnly,
@@ -100,6 +143,63 @@ func (r *Registry) List() []ToolMeta {
 		})
 	}
 	return out
+}
+
+func withWorkspaceSchema(base map[string]any, desc string, required bool) map[string]any {
+	schema := maps.Clone(base)
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	var props map[string]any
+	if existing, ok := schema["properties"].(map[string]any); ok {
+		props = maps.Clone(existing)
+	} else {
+		props = make(map[string]any)
+	}
+	props["workspace"] = map[string]any{
+		"type":        "string",
+		"description": desc,
+	}
+	schema["properties"] = props
+
+	if required {
+		var req []string
+		switch v := schema["required"].(type) {
+		case []string:
+			req = slices.Clone(v)
+		case []any:
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					req = append(req, s)
+				}
+			}
+		}
+		if !slices.Contains(req, "workspace") {
+			req = append(req, "workspace")
+		}
+		schema["required"] = req
+	}
+	return schema
+}
+
+func (r *Registry) workspaceOf(ctx context.Context) (config.Workspace, error) {
+	if ws, ok := WorkspaceFromContext(ctx); ok {
+		return ws, nil
+	}
+	return r.cfg.ResolveWorkspace("")
+}
+
+func extractWorkspaceArg(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var holder struct {
+		Workspace string `json:"workspace"`
+	}
+	if err := json.Unmarshal(raw, &holder); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(holder.Workspace)
 }
 
 func (r *Registry) Count() int {
@@ -133,18 +233,109 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage(`{}`)
 	}
+
+	reqWS := extractWorkspaceArg(rawArgs)
+	wsName := ""
+	if !tool.NoWorkspace {
+		ws, err := r.cfg.ResolveWorkspace(reqWS)
+		if err != nil {
+			r.record(name, reqWS, false, 0, 0, truncateRunes(err.Error(), 160))
+			return "", err
+		}
+		wsName = ws.Name
+		ctx = WithWorkspace(ctx, ws)
+	} else if name == "list_jobs" && reqWS != "" {
+		ws, err := r.cfg.ResolveWorkspace(reqWS)
+		if err != nil {
+			r.record(name, reqWS, false, 0, 0, truncateRunes(err.Error(), 160))
+			return "", err
+		}
+		wsName = ws.Name
+		ctx = WithWorkspace(ctx, ws)
+	}
+
 	t0 := time.Now()
 	res, err := tool.Run(ctx, rawArgs)
-	ms := time.Since(t0).Milliseconds()
+	elapsed := time.Since(t0)
+	ms := elapsed.Milliseconds()
+	us := elapsed.Microseconds()
 	detail := ""
 	if err != nil {
 		detail = truncateRunes(err.Error(), 160)
+	} else {
+		detail = truncateRunes(summarizeCallArgs(name, rawArgs), 120)
 	}
-	r.record(name, err == nil, ms, detail)
+	r.record(name, wsName, err == nil, ms, us, detail)
 	return res, err
 }
 
-func (r *Registry) record(tool string, ok bool, ms int64, detail string) {
+func summarizeCallArgs(name string, raw json.RawMessage) string {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil || len(m) == 0 {
+		return ""
+	}
+	str := func(k string) string {
+		if v, ok := m[k].(string); ok {
+			return v
+		}
+		return ""
+	}
+	switch name {
+	case "read_file", "write_file", "edit_file", "list_directory", "get_file_info", "delete_file", "set_project":
+		return str("path")
+	case "move_file":
+		return str("from") + " -> " + str("to")
+	case "read_files", "quick_outline":
+		if arr, ok := m["paths"].([]any); ok {
+			return fmt.Sprintf("%d file(s)", len(arr))
+		}
+	case "write_files":
+		if arr, ok := m["files"].([]any); ok {
+			return fmt.Sprintf("%d file(s)", len(arr))
+		}
+	case "apply_edits":
+		prefix := ""
+		if dry, ok := m["dryRun"].(bool); ok && dry {
+			prefix = "dryRun "
+		}
+		if arr, ok := m["edits"].([]any); ok {
+			return fmt.Sprintf("%s%d file(s)", prefix, len(arr))
+		}
+	case "read_slices":
+		n := 0
+		if arr, ok := m["slices"].([]any); ok {
+			n += len(arr)
+		}
+		if arr, ok := m["lineRanges"].([]any); ok {
+			n += len(arr)
+		}
+		if arr, ok := m["outlines"].([]any); ok {
+			n += len(arr)
+		}
+		return fmt.Sprintf("%d item(s)", n)
+	case "batch_search":
+		if arr, ok := m["queries"].([]any); ok {
+			return fmt.Sprintf("%d query(s)", len(arr))
+		}
+	case "search_files":
+		return fmt.Sprintf("%q", truncateRunes(str("query"), 40))
+	case "execute_command", "start_job":
+		return truncateRunes(str("command"), 60)
+	case "run_checks":
+		if arr, ok := m["commands"].([]any); ok {
+			return fmt.Sprintf("%d check(s)", len(arr))
+		}
+	case "job_status", "stop_job":
+		return str("id")
+	case "fetch_url":
+		return truncateRunes(str("url"), 60)
+	case "git_diff":
+		return str("path")
+	}
+	return ""
+}
+
+func (r *Registry) record(tool, workspace string, ok bool, ms, us int64, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.totalCalls++
@@ -152,11 +343,13 @@ func (r *Registry) record(tool string, ok bool, ms int64, detail string) {
 		r.totalErrors++
 	}
 	rec := CallRecord{
-		TS:     time.Now().UTC().Format(time.RFC3339),
-		Tool:   tool,
-		OK:     ok,
-		MS:     ms,
-		Detail: detail,
+		TS:        time.Now().UTC().Format(time.RFC3339),
+		Tool:      tool,
+		Workspace: workspace,
+		OK:        ok,
+		MS:        ms,
+		US:        us,
+		Detail:    detail,
 	}
 	r.recentCalls = append([]CallRecord{rec}, r.recentCalls...)
 	if len(r.recentCalls) > 100 {
@@ -224,17 +417,37 @@ func (r *Registry) StopAllJobs() {
 func (r *Registry) miscTools() []ToolDef {
 	return []ToolDef{
 		{
+			Name:        "list_workspaces",
+			Description: "List all registered project workspaces (name and path) and whether the workspace parameter is required on tool calls.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			ReadOnly:    true,
+			NoWorkspace: true,
+			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
+				list := r.cfg.ListWorkspaces()
+				out, _ := json.MarshalIndent(map[string]any{
+					"count":      len(list),
+					"required":   len(list) > 1,
+					"workspaces": list,
+				}, "", "  ")
+				return string(out), nil
+			},
+		},
+		{
 			Name:        "get_current_project",
-			Description: "Return the current project workspace folder.",
+			Description: "Return the resolved project workspace folder.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			ReadOnly:    true,
 			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				return r.cfg.GetProjectRoot(), nil
+				ws, err := r.workspaceOf(ctx)
+				if err != nil {
+					return "", err
+				}
+				return ws.Path, nil
 			},
 		},
 		{
 			Name:        "set_project",
-			Description: "Switch the active project folder (only available when folder jail is disabled).",
+			Description: "Switch or register a project folder (only available when folder jail is disabled).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -242,7 +455,8 @@ func (r *Registry) miscTools() []ToolDef {
 				},
 				"required": []string{"path"},
 			},
-			Write: false,
+			Write:       false,
+			NoWorkspace: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Path string `json:"path"`

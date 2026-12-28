@@ -106,7 +106,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || strings.HasPrefix(path, "/api/")
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.js" || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !security.IsLocalAdminRequest(r, snap.Port) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
@@ -145,6 +145,16 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		body := strings.Replace(dashboard.HTML, "__MCP_GATE_ADMIN__", s.cfg.AdminSecret, 1)
 		_, _ = io.WriteString(w, body)
+	case r.Method == http.MethodGet && path == "/dashboard/style.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.CSS)
+	case r.Method == http.MethodGet && path == "/dashboard/app.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.JS)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
 		writeJSON(w, http.StatusOK, s.dashboardData())
 	case r.Method == http.MethodGet && path == "/api/status":
@@ -158,6 +168,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodPost && path == "/api/set-project":
 		s.handleSetProject(w, r)
+	case r.Method == http.MethodPost && path == "/api/workspaces":
+		s.handleAddWorkspace(w, r)
+	case r.Method == http.MethodPost && path == "/api/workspaces/remove":
+		s.handleRemoveWorkspace(w, r)
 	case r.Method == http.MethodPost && path == "/api/set-tunnel":
 		s.handleSetTunnel(w, r)
 	case r.Method == http.MethodGet && path == "/api/settings":
@@ -276,10 +290,12 @@ func (s *Server) dashboardData() map[string]any {
 	s.mu.Unlock()
 
 	return map[string]any{
-		"status":          "online",
-		"version":         snap.Version,
-		"project":         snap.ProjectRoot,
-		"recentProjects":  snap.RecentProjects,
+		"status":            "online",
+		"version":           snap.Version,
+		"project":           snap.ProjectRoot,
+		"workspaces":        snap.Workspaces,
+		"workspaceRequired": len(snap.Workspaces) > 1,
+		"recentProjects":    snap.RecentProjects,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
 		"allowRawShell":   snap.AllowRawShell,
@@ -294,9 +310,12 @@ func (s *Server) dashboardData() map[string]any {
 		"totalErrors":     stats.TotalErrors,
 		"recentCalls":     stats.RecentCalls,
 		"jobs":            s.tools.ListJobs(),
-		"publicUrl":       snap.PublicURL,
-		"tunnelMode":      snap.TunnelMode,
-		"tunnelError":     snap.TunnelError,
+		"publicUrl":         snap.PublicURL,
+		"staticPublicUrl":   snap.StaticPublicURL,
+		"cloudflareTunnel":  snap.CloudflareTunnel,
+		"configFile":        s.cfg.ConfigFile,
+		"tunnelMode":        snap.TunnelMode,
+		"tunnelError":       snap.TunnelError,
 		"mcpUrl":          mcpURL,
 		"localMcpUrl":     localMcpURL,
 		"oauthClients":    s.oauth.ListClients(),
@@ -337,6 +356,24 @@ func (s *Server) handleProtectedResource(w http.ResponseWriter, r *http.Request,
 	})
 }
 
+func remoteRateKey(r *http.Request) string {
+	// Used strictly for rate-limit bucketing (never for authentication).
+	if cf := strings.TrimSpace(r.Header.Get("Cf-Connecting-Ip")); cf != "" {
+		return cf
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if idx := strings.IndexByte(xff, ','); idx >= 0 {
+			return strings.TrimSpace(xff[:idx])
+		}
+		return xff
+	}
+	host := r.RemoteAddr
+	if idx := strings.LastIndexByte(host, ':'); idx > 0 {
+		return host[:idx]
+	}
+	return host
+}
+
 func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 	var meta struct {
 		ClientName              string   `json:"client_name"`
@@ -345,10 +382,11 @@ func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := readBody(r, 65536)
 	_ = json.Unmarshal(body, &meta)
-	client, secret, err := s.oauth.RegisterClient(meta.ClientName, meta.RedirectURIs, meta.TokenEndpointAuthMethod)
+	client, secret, err := s.oauth.RegisterClientFrom(remoteRateKey(r), meta.ClientName, meta.RedirectURIs, meta.TokenEndpointAuthMethod)
 	if err != nil {
 		code := http.StatusBadRequest
-		if err.Error() == "rate_limited" {
+		switch err.Error() {
+		case "rate_limited", "too_many_clients":
 			code = http.StatusTooManyRequests
 		}
 		writeJSON(w, code, map[string]string{"error": err.Error()})
@@ -419,9 +457,11 @@ func (s *Server) handleOAuthAuthorizePost(w http.ResponseWriter, r *http.Request
 	}
 	target, err := s.oauth.ApproveAuthRequest(reqID, form.Get("master_token"), s.cfg.GetToken(), false)
 	if err != nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = fmt.Fprintf(w, `<!DOCTYPE html><html><body style="font-family:system-ui;background:#0f1115;color:#eef1f7;padding:40px;max-width:460px;margin:auto;"><h2>Authorization Failed</h2><p style="color:#ef4444;">%s</p><p><a href="javascript:history.back()" style="color:#60a5fa;">Go back and try again</a></p></body></html>`, html.EscapeString(err.Error()))
+		if err.Error() == "invalid master token" && !s.oauth.AllowAuthAttempt(remoteRateKey(r)) {
+			renderOAuthMessagePage(w, http.StatusTooManyRequests, "Too Many Attempts", "Rate limited. Wait a minute before trying again.", false)
+			return
+		}
+		renderOAuthMessagePage(w, http.StatusUnauthorized, "Authorization Failed", err.Error(), true)
 		return
 	}
 	http.Redirect(w, r, target, http.StatusFound)
@@ -467,6 +507,49 @@ func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tok)
 }
 
+const oauthPageCSS = `:root{color-scheme:light;--background:#ffffff;--foreground:#0a0a0a;--card:#ffffff;--primary:#0a0a0a;--primary-foreground:#fafafa;--secondary:#f4f4f5;--secondary-foreground:#18181b;--muted-foreground:#71717a;--status-danger:#b91c1c;--border:#e4e4e7;--input:#d4d4d8;--ring:#18181b;--radius:0.5rem}` +
+	`@media (prefers-color-scheme:dark){:root{color-scheme:dark;--background:#0a0a0a;--foreground:#fafafa;--card:#0a0a0a;--primary:#fafafa;--primary-foreground:#0a0a0a;--secondary:#1c1c1e;--secondary-foreground:#fafafa;--muted-foreground:#a1a1aa;--status-danger:#f87171;--border:#262626;--input:#2e2e32;--ring:#d4d4d8}}` +
+	`*{box-sizing:border-box}` +
+	`body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--background);color:var(--foreground);display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;-webkit-font-smoothing:antialiased}` +
+	`.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;max-width:440px;width:100%}` +
+	`h2{margin:0 0 10px;font-size:18px;font-weight:700;letter-spacing:-0.02em}` +
+	`p{font-size:13px;color:var(--muted-foreground);margin:0 0 14px;line-height:1.5}` +
+	`strong{color:var(--foreground)}` +
+	`code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}` +
+	`.err{color:var(--status-danger)}` +
+	`label{display:block;font-size:12px;color:var(--muted-foreground);margin-bottom:6px}` +
+	`input[type=password]{width:100%;padding:10px 11px;border-radius:calc(var(--radius) - 2px);border:1px solid var(--input);background:var(--background);color:var(--foreground);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;margin-bottom:14px}` +
+	`input[type=password]:focus-visible{outline:2px solid var(--ring);outline-offset:1px}` +
+	`.actions{display:flex;gap:8px}` +
+	`button{padding:10px 14px;border-radius:calc(var(--radius) - 2px);font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s,border-color .15s}` +
+	`button:focus-visible{outline:2px solid var(--ring);outline-offset:1px}` +
+	`.primary{flex:1;border:1px solid var(--primary);background:var(--primary);color:var(--primary-foreground)}` +
+	`.primary:hover{opacity:.88}` +
+	`.secondary{border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground)}` +
+	`.secondary:hover{border-color:var(--ring)}` +
+	`a{color:var(--foreground);text-decoration:underline;text-underline-offset:3px}`
+
+func renderOAuthMessagePage(w http.ResponseWriter, status int, title, msg string, showBack bool) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.WriteHeader(status)
+	backHTML := ""
+	if showBack {
+		backHTML = `<p style="margin-bottom:0;"><a href="javascript:history.back()">Go back and try again</a></p>`
+	}
+	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%s — mcp-gate</title><style>%s</style></head>
+<body><div class="card"><h2>%s</h2><p class="err">%s</p>%s</div></body></html>`,
+		html.EscapeString(title),
+		oauthPageCSS,
+		html.EscapeString(title),
+		html.EscapeString(msg),
+		backHTML,
+	)
+}
+
 func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, errMsg string) {
 	name := req.ClientName
 	if name == "" {
@@ -477,24 +560,25 @@ func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, err
 	w.Header().Set("X-Frame-Options", "DENY")
 	errHTML := ""
 	if errMsg != "" {
-		errHTML = fmt.Sprintf(`<p style="color:#ef4444;">%s</p>`, html.EscapeString(errMsg))
+		errHTML = fmt.Sprintf(`<p class="err">%s</p>`, html.EscapeString(errMsg))
 	}
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authorize mcp-gate</title></head>
-<body style="font-family:system-ui,sans-serif;background:#0f1115;color:#eef1f7;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;">
-<form method="POST" action="/oauth/authorize" style="background:#161a22;border:1px solid #2a3140;border-radius:12px;padding:24px;max-width:440px;width:100%%;">
-  <h2 style="margin:0 0 10px;font-size:18px;">Authorize AI Client</h2>
-  <p style="font-size:13px;color:#93a0b8;margin:0 0 14px;">Client <strong style="color:#eef1f7;">%s</strong> requests access to your local mcp-gate workspace.<br>Redirect URI: <code style="word-break:break-all;">%s</code></p>
+<title>Authorize mcp-gate</title><style>%s</style></head>
+<body>
+<form method="POST" action="/oauth/authorize" class="card">
+  <h2>Authorize AI Client</h2>
+  <p>Client <strong>%s</strong> requests access to your local mcp-gate workspace.<br>Redirect URI: <code>%s</code></p>
   %s
   <input type="hidden" name="request_id" value="%s">
-  <label style="display:block;font-size:12px;color:#93a0b8;margin-bottom:6px;">Enter your mcp-gate Master Token (from <code>~/.mcp-gate/token</code> or dashboard):</label>
-  <input type="password" name="master_token" placeholder="Master token" autocomplete="off" style="width:100%%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2a3140;background:#0c0e13;color:#eef1f7;font-family:monospace;margin-bottom:14px;">
-  <div style="display:flex;gap:8px;">
-    <button type="submit" name="action" value="approve" style="flex:1;padding:10px;border-radius:8px;border:none;background:#3b82f6;color:#fff;font-weight:600;cursor:pointer;">Approve Access</button>
-    <button type="submit" name="action" value="deny" style="padding:10px 14px;border-radius:8px;border:1px solid #2a3140;background:#1d222d;color:#eef1f7;cursor:pointer;">Deny</button>
+  <label for="master_token">Enter your mcp-gate Master Token (from <code>~/.mcp-gate/token</code> or dashboard):</label>
+  <input id="master_token" type="password" name="master_token" placeholder="Master token" autocomplete="off">
+  <div class="actions">
+    <button type="submit" name="action" value="approve" class="primary">Approve Access</button>
+    <button type="submit" name="action" value="deny" class="secondary">Deny</button>
   </div>
 </form></body></html>`,
+		oauthPageCSS,
 		html.EscapeString(name),
 		html.EscapeString(req.RedirectURI),
 		errHTML,
@@ -520,25 +604,78 @@ func (s *Server) handleSetProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "project": p})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "project": p, "workspaces": s.cfg.ListWorkspaces()})
 }
 
-func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAddWorkspace(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Mode string `json:"mode"`
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	raw, _ := readBody(r, 65536)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	ws, err := s.cfg.AddWorkspace(body.Name, body.Path, false)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "workspace": ws, "workspaces": s.cfg.ListWorkspaces()})
+}
+
+func (s *Server) handleRemoveWorkspace(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
 	}
 	raw, _ := readBody(r, 16384)
 	if err := json.Unmarshal(raw, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
 		return
 	}
-	err := s.tunnel.Start(body.Mode)
-	snap := s.cfg.Snapshot()
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"success": false, "tunnelMode": snap.TunnelMode, "error": err.Error()})
+	if err := s.cfg.RemoveWorkspace(body.Name); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "tunnelMode": snap.TunnelMode, "publicUrl": snap.PublicURL})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "workspaces": s.cfg.ListWorkspaces()})
+}
+
+func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Mode             *string `json:"mode"`
+		PublicURL        *string `json:"publicUrl"`
+		CloudflareTunnel *string `json:"cloudflareTunnel"`
+	}
+	raw, _ := readBody(r, 16384)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	if err := s.cfg.SetTunnelConfig(body.Mode, body.PublicURL, body.CloudflareTunnel); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	snap := s.cfg.Snapshot()
+	err := s.tunnel.Start(snap.TunnelMode)
+	snap = s.cfg.Snapshot()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":          false,
+			"tunnelMode":       snap.TunnelMode,
+			"staticPublicUrl":  snap.StaticPublicURL,
+			"cloudflareTunnel": snap.CloudflareTunnel,
+			"error":            err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":          true,
+		"tunnelMode":       snap.TunnelMode,
+		"publicUrl":        snap.PublicURL,
+		"staticPublicUrl":  snap.StaticPublicURL,
+		"cloudflareTunnel": snap.CloudflareTunnel,
+	})
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {

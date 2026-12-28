@@ -24,19 +24,21 @@ type CmdResult struct {
 }
 
 type Job struct {
-	ID        string    `json:"id"`
-	Command   string    `json:"command"`
-	PID       int       `json:"pid"`
-	StartedAt string    `json:"startedAt"`
+	ID        string `json:"id"`
+	Workspace string `json:"workspace,omitempty"`
+	Command   string `json:"command"`
+	PID       int    `json:"pid"`
+	StartedAt string `json:"startedAt"`
 	mu        sync.Mutex
-	Status    string    `json:"status"`
-	ExitCode  *int      `json:"exitCode"`
-	Log       string    `json:"-"`
+	Status    string `json:"status"`
+	ExitCode  *int   `json:"exitCode"`
+	Log       string `json:"-"`
 	cmd       *exec.Cmd
 }
 
 type JobSummary struct {
 	ID        string `json:"id"`
+	Workspace string `json:"workspace,omitempty"`
 	Command   string `json:"command"`
 	Status    string `json:"status"`
 	StartedAt string `json:"startedAt"`
@@ -84,6 +86,10 @@ func (w syncWriter) Write(p []byte) (int, error) {
 }
 
 func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd, string, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return nil, "", err
+	}
 	snap := r.cfg.Snapshot()
 	if !snap.ShellEnabled {
 		return nil, "", errors.New("shell is disabled (default). Enable it in the mcp-gate dashboard")
@@ -95,7 +101,7 @@ func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd,
 		} else {
 			cmd = exec.CommandContext(ctx, "/bin/sh", "-c", command)
 		}
-		cmd.Dir = snap.ProjectRoot
+		cmd.Dir = ws.Path
 		setProcessGroup(cmd)
 		return cmd, "raw-shell", nil
 	}
@@ -112,9 +118,9 @@ func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd,
 		return nil, "", fmt.Errorf("executable %q not found on PATH", prog)
 	}
 	cmd := exec.CommandContext(ctx, resolved, args...)
-	cmd.Dir = snap.ProjectRoot
+	cmd.Dir = ws.Path
 	if prog == "git" && !snap.SkipJail {
-		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+parentDir(snap.ProjectRoot))
+		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+parentDir(ws.Path))
 	}
 	setProcessGroup(cmd)
 	return cmd, "allowlist:" + prog, nil
@@ -175,8 +181,12 @@ func (r *Registry) execSingleCommand(ctx context.Context, command string, timeou
 	return CmdResult{ExitCode: code, Output: out, TimedOut: timedOut, MS: time.Since(t0).Milliseconds()}, nil
 }
 
-func (r *Registry) startJob(command string) (*Job, error) {
-	cmd, _, err := r.buildCommand(context.Background(), command)
+func (r *Registry) startJob(ctx context.Context, command string) (*Job, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cmd, _, err := r.buildCommand(WithWorkspace(context.Background(), ws), command)
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +197,7 @@ func (r *Registry) startJob(command string) (*Job, error) {
 
 	job := &Job{
 		ID:        id,
+		Workspace: ws.Name,
 		Command:   command,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 		Status:    "running",
@@ -225,13 +236,21 @@ func (r *Registry) startJob(command string) (*Job, error) {
 }
 
 func (r *Registry) ListJobs() []JobSummary {
+	return r.ListJobsForWorkspace("")
+}
+
+func (r *Registry) ListJobsForWorkspace(wsName string) []JobSummary {
 	r.jobsMu.Lock()
 	defer r.jobsMu.Unlock()
 	out := make([]JobSummary, 0, len(r.jobs))
 	for _, j := range r.jobs {
+		if wsName != "" && j.Workspace != wsName {
+			continue
+		}
 		st, started, code, _ := j.Info()
 		out = append(out, JobSummary{
 			ID:        j.ID,
+			Workspace: j.Workspace,
 			Command:   j.Command,
 			Status:    st,
 			StartedAt: started,
@@ -246,6 +265,17 @@ func (r *Registry) StopJobByID(id string) bool {
 	j, ok := r.jobs[id]
 	r.jobsMu.Unlock()
 	if !ok {
+		return false
+	}
+	j.Stop()
+	return true
+}
+
+func (r *Registry) StopJobInWorkspace(id, wsName string) bool {
+	r.jobsMu.Lock()
+	j, ok := r.jobs[id]
+	r.jobsMu.Unlock()
+	if !ok || j.Workspace != wsName {
 		return false
 	}
 	j.Stop()
@@ -414,11 +444,11 @@ func (r *Registry) shellTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				job, err := r.startJob(a.Command)
+				job, err := r.startJob(ctx, a.Command)
 				if err != nil {
 					return "", err
 				}
-				return fmt.Sprintf("Started %s (pid %d): %s", job.ID, job.PID, job.Command), nil
+				return fmt.Sprintf("Started %s [%s] (pid %d): %s", job.ID, job.Workspace, job.PID, job.Command), nil
 			},
 		},
 		{
@@ -439,11 +469,15 @@ func (r *Registry) shellTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
+				ws, err := r.workspaceOf(ctx)
+				if err != nil {
+					return "", err
+				}
 				r.jobsMu.Lock()
 				j, ok := r.jobs[a.ID]
 				r.jobsMu.Unlock()
-				if !ok {
-					return "", fmt.Errorf("unknown job: %s", a.ID)
+				if !ok || j.Workspace != ws.Name {
+					return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
 				}
 				st, started, code, tail := j.Info()
 				extra := ""
@@ -453,7 +487,7 @@ func (r *Registry) shellTools() []ToolDef {
 				if tail == "" {
 					tail = "(no output yet)"
 				}
-				return fmt.Sprintf("%s: %s%s\nCommand: %s\nStarted: %s\n\n%s", j.ID, st, extra, j.Command, started, tail), nil
+				return fmt.Sprintf("%s [%s]: %s%s\nCommand: %s\nStarted: %s\n\n%s", j.ID, j.Workspace, st, extra, j.Command, started, tail), nil
 			},
 		},
 		{
@@ -473,25 +507,34 @@ func (r *Registry) shellTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				if !r.StopJobByID(a.ID) {
-					return "", fmt.Errorf("unknown job: %s", a.ID)
+				ws, err := r.workspaceOf(ctx)
+				if err != nil {
+					return "", err
+				}
+				if !r.StopJobInWorkspace(a.ID, ws.Name) {
+					return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
 				}
 				return "Stopped " + a.ID, nil
 			},
 		},
 		{
 			Name:        "list_jobs",
-			Description: "List background jobs.",
+			Description: "List background jobs (optionally filtered by workspace).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			ReadOnly:    true,
+			NoWorkspace: true,
 			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				list := r.ListJobs()
+				filter := ""
+				if ws, ok := WorkspaceFromContext(ctx); ok {
+					filter = ws.Name
+				}
+				list := r.ListJobsForWorkspace(filter)
 				if len(list) == 0 {
 					return "No jobs.", nil
 				}
 				lines := make([]string, len(list))
 				for i, j := range list {
-					lines[i] = fmt.Sprintf("%s: %s — %s", j.ID, j.Status, j.Command)
+					lines[i] = fmt.Sprintf("%s [%s]: %s — %s", j.ID, j.Workspace, j.Status, j.Command)
 				}
 				return strings.Join(lines, "\n"), nil
 			},
@@ -510,6 +553,10 @@ func (r *Registry) shellTools() []ToolDef {
 				a, err := decodeArgs[struct {
 					Names []string `json:"names"`
 				}](raw)
+				if err != nil {
+					return "", err
+				}
+				ws, err := r.workspaceOf(ctx)
 				if err != nil {
 					return "", err
 				}
@@ -536,20 +583,30 @@ func (r *Registry) shellTools() []ToolDef {
 					Path    string `json:"path,omitempty"`
 					Version string `json:"version,omitempty"`
 				}
-				reports := make([]toolReport, 0, len(targets))
-				for _, name := range targets {
-					p, err := exec.LookPath(name)
-					if err != nil {
-						reports = append(reports, toolReport{Name: name, Found: false})
-						continue
-					}
-					ver := probeVersion(ctx, p, name)
-					reports = append(reports, toolReport{Name: name, Found: true, Path: p, Version: ver})
+				reports := make([]toolReport, len(targets))
+				var wg sync.WaitGroup
+				sem := make(chan struct{}, 8)
+				for i, name := range targets {
+					wg.Add(1)
+					go func(idx int, bin string) {
+						defer wg.Done()
+						sem <- struct{}{}
+						defer func() { <-sem }()
+						p, err := exec.LookPath(bin)
+						if err != nil {
+							reports[idx] = toolReport{Name: bin, Found: false}
+							return
+						}
+						ver := probeVersion(ctx, p, bin)
+						reports[idx] = toolReport{Name: bin, Found: true, Path: p, Version: ver}
+					}(i, name)
 				}
+				wg.Wait()
 				out, _ := json.MarshalIndent(map[string]any{
 					"os":              runtime.GOOS,
 					"arch":            runtime.GOARCH,
-					"projectRoot":     snap.ProjectRoot,
+					"workspace":       ws.Name,
+					"projectRoot":     ws.Path,
 					"shellEnabled":    snap.ShellEnabled,
 					"allowRawShell":   snap.AllowRawShell,
 					"allowedCommands": snap.AllowedCommands,

@@ -190,3 +190,56 @@ func TestIsLocalAdminRequest(t *testing.T) {
 		t.Fatal("expected tunnel host to be denied")
 	}
 }
+
+func TestOAuthPrunePreservesActiveClientsAndRateLimits(t *testing.T) {
+	store := NewOAuthStore("")
+	activeClient, _, err := store.RegisterClientFrom("google-ip", "Google", []string{"https://example.com/cb"}, "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge := "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+	verifier := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	authReq, err := store.CreateAuthRequest(activeClient.ClientID, "https://example.com/cb", "code", "s1", challenge, "S256", "mcp", "https://mcp.ngxc.io.vn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redir, err := store.ApproveAuthRequest(authReq.ID, "master", "master", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(redir)
+	toks, err := store.ExchangeCode(u.Query().Get("code"), activeClient.ClientID, "", "https://example.com/cb", verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := toks["access_token"].(string)
+
+	// Flood inactive clients from different attacker keys — active client must survive!
+	for i := 0; i < 80; i++ {
+		key := "attacker-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		_, _, _ = store.RegisterClientFrom(key, "Spam", []string{"https://spam.example/cb"}, "none")
+		// Reset global limiter only in test to simulate spread over multiple minutes.
+		store.registerGlobal = newSlidingWindow(60_000, 30)
+	}
+	if !store.ValidateAccessToken(access) {
+		t.Fatal("active client token was evicted by inactive client spam!")
+	}
+	if store.ClientCount() > maxTotalClients {
+		t.Fatalf("client count exceeded cap: %d", store.ClientCount())
+	}
+
+	// Per-IP registration rate limit triggers cleanly without affecting another source.
+	var limited bool
+	for i := 0; i < 15; i++ {
+		if _, _, err := store.RegisterClientFrom("same-ip", "Flood", nil, "none"); err != nil && err.Error() == "rate_limited" {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("expected per-source registration rate limit to trigger")
+	}
+	if _, _, err := store.RegisterClientFrom("legit-ip", "Legit", nil, "none"); err != nil {
+		t.Fatalf("expected unrelated source not to be blocked by noisy IP: %v", err)
+	}
+}

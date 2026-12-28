@@ -19,8 +19,9 @@ func (r *Registry) networkTools() []ToolDef {
 				},
 				"required": []string{"url"},
 			},
-			ReadOnly:  true,
-			OpenWorld: true,
+			ReadOnly:    true,
+			OpenWorld:   true,
+			NoWorkspace: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					URL string `json:"url"`

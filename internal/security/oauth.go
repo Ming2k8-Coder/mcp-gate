@@ -61,31 +61,99 @@ type oauthDisk struct {
 	Tokens  map[string]OAuthTokenRecord `json:"tokens"`
 }
 
+const (
+	maxTotalClients    = 100
+	maxInactiveClients = 50
+	maxPendingAuthReqs = 50
+	maxPendingCodes    = 100
+	maxClientNameLen   = 100
+	maxRedirectURIs    = 10
+)
+
+type slidingWindow struct {
+	mu     sync.Mutex
+	hits   map[string][]int64
+	window int64
+	limit  int
+}
+
+func newSlidingWindow(windowMs int64, limit int) *slidingWindow {
+	return &slidingWindow{
+		hits:   make(map[string][]int64),
+		window: windowMs,
+		limit:  limit,
+	}
+}
+
+func (w *slidingWindow) allow(key string, now int64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	cutoff := now - w.window
+	// Opportunistic cleanup so attacker-controlled keys cannot leak memory.
+	if len(w.hits) > 512 {
+		for k, list := range w.hits {
+			kept := list[:0]
+			for _, ts := range list {
+				if ts >= cutoff {
+					kept = append(kept, ts)
+				}
+			}
+			if len(kept) == 0 {
+				delete(w.hits, k)
+			} else {
+				w.hits[k] = kept
+			}
+		}
+	}
+	list := w.hits[key]
+	kept := list[:0]
+	for _, ts := range list {
+		if ts >= cutoff {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= w.limit {
+		w.hits[key] = kept
+		return false
+	}
+	w.hits[key] = append(kept, now)
+	return true
+}
+
 type OAuthStore struct {
-	mu           sync.Mutex
-	file         string
-	clients      map[string]OAuthClient
-	tokens       map[string]OAuthTokenRecord
-	codes        map[string]oauthCode
-	pendingReqs  map[string]OAuthAuthRequest
-	registerHits []int64
+	mu              sync.Mutex
+	file            string
+	clients         map[string]OAuthClient
+	tokens          map[string]OAuthTokenRecord
+	codes           map[string]oauthCode
+	pendingReqs     map[string]OAuthAuthRequest
+	registerLimiter *slidingWindow
+	registerGlobal  *slidingWindow
+	authFailLimiter *slidingWindow
+	authFailGlobal  *slidingWindow
 }
 
 type OAuthClientSummary struct {
-	ClientID   string `json:"clientId"`
-	ClientName string `json:"clientName,omitempty"`
-	AuthMethod string `json:"authMethod"`
-	CreatedAt  int64  `json:"createdAt"`
-	Tokens     int    `json:"tokens"`
+	ClientID      string `json:"clientId"`
+	ClientName    string `json:"clientName,omitempty"`
+	AuthMethod    string `json:"authMethod"`
+	CreatedAt     int64  `json:"createdAt"`
+	Tokens        int    `json:"tokens"`
+	AccessTokens  int    `json:"accessTokens"`
+	RefreshTokens int    `json:"refreshTokens"`
 }
 
 func NewOAuthStore(file string) *OAuthStore {
 	s := &OAuthStore{
-		file:        file,
-		clients:     make(map[string]OAuthClient),
-		tokens:      make(map[string]OAuthTokenRecord),
-		codes:       make(map[string]oauthCode),
-		pendingReqs: make(map[string]OAuthAuthRequest),
+		file:            file,
+		clients:         make(map[string]OAuthClient),
+		tokens:          make(map[string]OAuthTokenRecord),
+		codes:           make(map[string]oauthCode),
+		pendingReqs:     make(map[string]OAuthAuthRequest),
+		registerLimiter: newSlidingWindow(60_000, 10),
+		registerGlobal:  newSlidingWindow(60_000, 30),
+		authFailLimiter: newSlidingWindow(60_000, 10),
+		authFailGlobal:  newSlidingWindow(60_000, 30),
 	}
 	s.load()
 	return s
@@ -146,24 +214,29 @@ func randomHex(nBytes int) (string, error) {
 }
 
 func (s *OAuthStore) RegisterClient(clientName string, rawURIs []string, authMethod string) (OAuthClient, string, error) {
+	return s.RegisterClientFrom("global", clientName, rawURIs, authMethod)
+}
+
+func (s *OAuthStore) RegisterClientFrom(remoteKey, clientName string, rawURIs []string, authMethod string) (OAuthClient, string, error) {
+	now := time.Now().UnixMilli()
+	if remoteKey == "" {
+		remoteKey = "unknown"
+	}
+	// Dual-layer rate limit: per-source prevents one noisy caller from blocking others;
+	// global caps total registration churn.
+	if !s.registerLimiter.allow(remoteKey, now) || !s.registerGlobal.allow("_all", now) {
+		return OAuthClient{}, "", errors.New("rate_limited")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now().UnixMilli()
-	// Rate limit: max 20 client registrations per minute.
-	cutoff := now - 60_000
-	kept := s.registerHits[:0]
-	for _, ts := range s.registerHits {
-		if ts >= cutoff {
-			kept = append(kept, ts)
-		}
-	}
-	s.registerHits = kept
-	if len(s.registerHits) >= 20 {
-		return OAuthClient{}, "", errors.New("rate_limited")
-	}
-	s.registerHits = append(s.registerHits, now)
+	s.pruneExpiredLocked()
+	s.pruneExpiredTokensLocked(now)
 
+	if len(rawURIs) > maxRedirectURIs {
+		rawURIs = rawURIs[:maxRedirectURIs]
+	}
 	uris := make([]string, 0, len(rawURIs))
 	for _, u := range rawURIs {
 		if ValidRedirectURI(u) {
@@ -176,6 +249,16 @@ func (s *OAuthStore) RegisterClient(clientName string, rawURIs []string, authMet
 	if authMethod != "none" && authMethod != "client_secret_post" && authMethod != "client_secret_basic" {
 		authMethod = "client_secret_post"
 	}
+	name := strings.TrimSpace(clientName)
+	if r := []rune(name); len(r) > maxClientNameLen {
+		name = string(r[:maxClientNameLen])
+	}
+
+	// Ensure room WITHOUT ever evicting a client holding active tokens.
+	if !s.makeRoomForNewClientLocked() {
+		return OAuthClient{}, "", errors.New("too_many_clients")
+	}
+
 	idRand, err := randomHex(16)
 	if err != nil {
 		return OAuthClient{}, "", err
@@ -194,7 +277,7 @@ func (s *OAuthStore) RegisterClient(clientName string, rawURIs []string, authMet
 		SecretHash:   secretHash,
 		RedirectURIs: uris,
 		AuthMethod:   authMethod,
-		ClientName:   strings.TrimSpace(clientName),
+		ClientName:   name,
 		CreatedAt:    now,
 	}
 	s.clients[clientID] = client
@@ -203,18 +286,104 @@ func (s *OAuthStore) RegisterClient(clientName string, rawURIs []string, authMet
 	return client, secret, nil
 }
 
+func (s *OAuthStore) activeClientIDsLocked(now int64) map[string]bool {
+	active := make(map[string]bool)
+	for _, t := range s.tokens {
+		if t.Exp > 0 && t.Exp < now {
+			continue
+		}
+		active[t.ClientID] = true
+	}
+	return active
+}
+
+func (s *OAuthStore) pruneExpiredTokensLocked(now int64) {
+	for h, t := range s.tokens {
+		if t.Exp > 0 && t.Exp < now {
+			delete(s.tokens, h)
+		}
+	}
+}
+
+func (s *OAuthStore) makeRoomForNewClientLocked() bool {
+	s.pruneClientsLocked()
+	if len(s.clients) < maxTotalClients {
+		return true
+	}
+	now := time.Now().UnixMilli()
+	active := s.activeClientIDsLocked(now)
+	var oldestInactive *OAuthClient
+	for _, c := range s.clients {
+		if active[c.ClientID] {
+			continue
+		}
+		cp := c
+		if oldestInactive == nil || cp.CreatedAt < oldestInactive.CreatedAt {
+			oldestInactive = &cp
+		}
+	}
+	if oldestInactive == nil {
+		// All slots are held by active authenticated clients; refuse rather than kick them.
+		return false
+	}
+	s.deleteClientStateLocked(oldestInactive.ClientID)
+	return true
+}
+
+func (s *OAuthStore) deleteClientStateLocked(clientID string) {
+	delete(s.clients, clientID)
+	for h, t := range s.tokens {
+		if t.ClientID == clientID {
+			delete(s.tokens, h)
+		}
+	}
+	for k, c := range s.codes {
+		if c.ClientID == clientID {
+			delete(s.codes, k)
+		}
+	}
+	for k, r := range s.pendingReqs {
+		if r.ClientID == clientID {
+			delete(s.pendingReqs, k)
+		}
+	}
+}
+
 func (s *OAuthStore) pruneClientsLocked() {
-	if len(s.clients) <= 100 {
+	now := time.Now().UnixMilli()
+	s.pruneExpiredTokensLocked(now)
+	active := s.activeClientIDsLocked(now)
+
+	var inactive []OAuthClient
+	for _, c := range s.clients {
+		if !active[c.ClientID] {
+			inactive = append(inactive, c)
+		}
+	}
+	if len(inactive) == 0 {
 		return
 	}
-	list := make([]OAuthClient, 0, len(s.clients))
-	for _, c := range s.clients {
-		list = append(list, c)
+	sort.Slice(inactive, func(i, j int) bool { return inactive[i].CreatedAt < inactive[j].CreatedAt })
+
+	// First enforce inactive client cap, then total cap — NEVER evicting active clients.
+	evictIdx := 0
+	for len(inactive)-evictIdx > maxInactiveClients && evictIdx < len(inactive) {
+		s.deleteClientStateLocked(inactive[evictIdx].ClientID)
+		evictIdx++
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt < list[j].CreatedAt })
-	for i := 0; i < len(list)-100; i++ {
-		delete(s.clients, list[i].ClientID)
+	for len(s.clients) > maxTotalClients && evictIdx < len(inactive) {
+		s.deleteClientStateLocked(inactive[evictIdx].ClientID)
+		evictIdx++
 	}
+}
+
+// AllowAuthAttempt enforces rate limiting on failed Master Token submissions at /oauth/authorize.
+func (s *OAuthStore) AllowAuthAttempt(remoteKey string) bool {
+	now := time.Now().UnixMilli()
+	if remoteKey == "" {
+		remoteKey = "unknown"
+	}
+	return s.authFailLimiter.allow(remoteKey, now) && s.authFailGlobal.allow("_all", now)
 }
 
 // CreateAuthRequest validates an /oauth/authorize GET request and stores a pending
@@ -453,22 +622,31 @@ func (s *OAuthStore) ValidateAccessToken(tok string) bool {
 func (s *OAuthStore) ListClients() []OAuthClientSummary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	counts := make(map[string]int)
+	accessCounts := make(map[string]int)
+	refreshCounts := make(map[string]int)
 	now := time.Now().UnixMilli()
 	for _, t := range s.tokens {
 		if t.Exp > 0 && t.Exp < now {
 			continue
 		}
-		counts[t.ClientID]++
+		if t.Type == "access" {
+			accessCounts[t.ClientID]++
+		} else if t.Type == "refresh" {
+			refreshCounts[t.ClientID]++
+		}
 	}
 	out := make([]OAuthClientSummary, 0, len(s.clients))
 	for _, c := range s.clients {
+		a := accessCounts[c.ClientID]
+		r := refreshCounts[c.ClientID]
 		out = append(out, OAuthClientSummary{
-			ClientID:   c.ClientID,
-			ClientName: c.ClientName,
-			AuthMethod: c.AuthMethod,
-			CreatedAt:  c.CreatedAt,
-			Tokens:     counts[c.ClientID],
+			ClientID:      c.ClientID,
+			ClientName:    c.ClientName,
+			AuthMethod:    c.AuthMethod,
+			CreatedAt:     c.CreatedAt,
+			Tokens:        a + r,
+			AccessTokens:  a,
+			RefreshTokens: r,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
@@ -493,22 +671,7 @@ func (s *OAuthStore) RevokeClient(clientID string) bool {
 	if _, ok := s.clients[clientID]; !ok {
 		return false
 	}
-	delete(s.clients, clientID)
-	for h, t := range s.tokens {
-		if t.ClientID == clientID {
-			delete(s.tokens, h)
-		}
-	}
-	for k, c := range s.codes {
-		if c.ClientID == clientID {
-			delete(s.codes, k)
-		}
-	}
-	for k, r := range s.pendingReqs {
-		if r.ClientID == clientID {
-			delete(s.pendingReqs, k)
-		}
-	}
+	s.deleteClientStateLocked(clientID)
 	s.saveLocked()
 	return true
 }
@@ -525,12 +688,34 @@ func (s *OAuthStore) pruneExpiredLocked() {
 			delete(s.pendingReqs, k)
 		}
 	}
-	if len(s.pendingReqs) > 50 {
-		for k := range s.pendingReqs {
-			delete(s.pendingReqs, k)
-			if len(s.pendingReqs) <= 50 {
-				break
-			}
+	// Evict oldest auth codes deterministically if capped.
+	if len(s.codes) > maxPendingCodes {
+		type kv struct {
+			k   string
+			exp int64
+		}
+		list := make([]kv, 0, len(s.codes))
+		for k, c := range s.codes {
+			list = append(list, kv{k: k, exp: c.ExpiresAt})
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].exp < list[j].exp })
+		for i := 0; i < len(list)-maxPendingCodes; i++ {
+			delete(s.codes, list[i].k)
+		}
+	}
+	// Evict oldest pending consent requests deterministically instead of random map order.
+	if len(s.pendingReqs) > maxPendingAuthReqs {
+		type kv struct {
+			k   string
+			exp int64
+		}
+		list := make([]kv, 0, len(s.pendingReqs))
+		for k, r := range s.pendingReqs {
+			list = append(list, kv{k: k, exp: r.ExpiresAt})
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].exp < list[j].exp })
+		for i := 0; i < len(list)-maxPendingAuthReqs; i++ {
+			delete(s.pendingReqs, list[i].k)
 		}
 	}
 }
