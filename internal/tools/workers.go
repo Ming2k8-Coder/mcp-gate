@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"mcp-gate/internal/security"
 )
 
 type workerSlot struct {
@@ -152,6 +154,11 @@ func (r *Registry) workerPoolTools() []ToolDef {
 				}
 				action := strings.ToLower(strings.TrimSpace(a.Action))
 				wid := strings.TrimSpace(a.Worker)
+				if wid == "" {
+					if id, ok := security.AgentIdentityFromContext(ctx); ok {
+						wid = id.ID
+					}
+				}
 				nowTime := time.Now().UTC()
 				now := nowTime.Format(time.RFC3339)
 

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mcp-gate/internal/security"
 )
 
 type boardTask struct {
@@ -292,7 +294,11 @@ func (r *Registry) boardTools() []ToolDef {
 				action := strings.ToLower(strings.TrimSpace(a.Action))
 				agent := strings.TrimSpace(a.Agent)
 				if agent == "" {
-					agent = "agent"
+					if id, ok := security.AgentIdentityFromContext(ctx); ok {
+						agent = id.ID
+					} else {
+						agent = "agent"
+					}
 				}
 
 				if action == "next" {
