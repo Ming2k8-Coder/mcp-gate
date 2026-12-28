@@ -109,6 +109,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.js" || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !security.IsLocalAdminRequest(r, snap.Port) {
+			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+				servePublicRoot(w, r)
+				return
+			}
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
 		}
@@ -227,9 +231,35 @@ func isIconPath(path string) bool {
 func serveIcon(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(data)
+	}
+}
+
+const publicRootHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MCP Gate</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/icon.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>MCP Gate</body>
+</html>
+`
+
+func servePublicRoot(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, publicRootHTML)
 	}
 }
 
@@ -363,7 +393,6 @@ func (s *Server) handleOAuthMeta(w http.ResponseWriter, r *http.Request, publicU
 	base := s.baseURL(r, publicURL)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                base,
-		"logo_uri":                              base + "/icon.png",
 		"authorization_endpoint":                base + "/oauth/authorize",
 		"token_endpoint":                        base + "/oauth/token",
 		"registration_endpoint":                 base + "/oauth/register",
@@ -837,18 +866,6 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 				"name":    "mcp-gate",
 				"title":   "MCP Gate",
 				"version": config.Version,
-				"icons": []map[string]any{
-					{
-						"src":      baseURL + "/icon.png",
-						"mimeType": "image/png",
-						"sizes":    []string{"192x192"},
-					},
-					{
-						"src":      baseURL + "/favicon.svg",
-						"mimeType": "image/svg+xml",
-						"sizes":    []string{"any"},
-					},
-				},
 			},
 		})
 	case "notifications/initialized":

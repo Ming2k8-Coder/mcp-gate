@@ -169,13 +169,25 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 		{"/dashboard/style.css", "text/css"},
 		{"/dashboard/app.js", "application/javascript"},
 	} {
-		// Blocked when proxied through tunnel
+		// When proxied through tunnel: "/" serves minimal public favicon HTML (no admin secret),
+		// while dashboard assets remain 404.
 		tReq := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		tReq.Host = "127.0.0.1:9494"
 		tReq.Header.Set("Cf-Ray", "abc")
 		tRec := httptest.NewRecorder()
 		h.ServeHTTP(tRec, tReq)
-		if tRec.Code != http.StatusNotFound {
+		if tc.path == "/" {
+			if tRec.Code != http.StatusOK || !strings.Contains(tRec.Header().Get("Content-Type"), "text/html") {
+				t.Fatalf("expected 200 text/html for tunneled /, got %d ct=%q", tRec.Code, tRec.Header().Get("Content-Type"))
+			}
+			body := tRec.Body.String()
+			if !strings.Contains(body, `rel="icon"`) || !strings.Contains(body, `/icon.png`) || !strings.Contains(body, `/favicon.ico`) {
+				t.Fatalf("expected favicon link tags in tunneled /, got %q", body)
+			}
+			if strings.Contains(body, cfg.AdminSecret) {
+				t.Fatalf("tunneled / must never expose admin secret")
+			}
+		} else if tRec.Code != http.StatusNotFound {
 			t.Fatalf("expected 404 for tunneled %s, got %d", tc.path, tRec.Code)
 		}
 
@@ -429,6 +441,9 @@ func TestPublicIconEndpointsAndMetadata(t *testing.T) {
 			if gotCT := rec.Header().Get("Content-Type"); !strings.Contains(gotCT, tc.ct) {
 				t.Fatalf("%s %s: expected Content-Type %q, got %q", method, tc.path, tc.ct, gotCT)
 			}
+			if gotCORP := rec.Header().Get("Cross-Origin-Resource-Policy"); gotCORP != "cross-origin" {
+				t.Fatalf("%s %s: expected Cross-Origin-Resource-Policy=cross-origin, got %q", method, tc.path, gotCORP)
+			}
 			if method == http.MethodGet && rec.Body.Len() == 0 {
 				t.Fatalf("GET %s: expected non-empty body", tc.path)
 			}
@@ -438,25 +453,23 @@ func TestPublicIconEndpointsAndMetadata(t *testing.T) {
 		}
 	}
 
-	// OAuth authorization server metadata exposes logo_uri
+	// OAuth authorization server metadata omits external logo_uri (strict client CSPs block third-party img-src)
 	metaReq := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server", nil)
 	metaReq.Host = "mcp.ngxc.io.vn"
 	metaRec := httptest.NewRecorder()
 	h.ServeHTTP(metaRec, metaReq)
-	if metaRec.Code != http.StatusOK || !strings.Contains(metaRec.Body.String(), `"logo_uri":"https://mcp.ngxc.io.vn/icon.png"`) {
-		t.Fatalf("expected logo_uri in oauth metadata, got %d: %s", metaRec.Code, metaRec.Body.String())
+	if metaRec.Code != http.StatusOK || strings.Contains(metaRec.Body.String(), `"logo_uri"`) {
+		t.Fatalf("expected oauth metadata without external logo_uri, got %d: %s", metaRec.Code, metaRec.Body.String())
 	}
 
-	// MCP initialize exposes serverInfo.icons (SEP-973)
+	// MCP initialize omits serverInfo.icons so strict-CSP clients (e.g. Gemini) fall back to their own favicon proxy
 	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`
 	initReq := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(initBody))
 	initReq.Host = "mcp.ngxc.io.vn"
 	initRec := httptest.NewRecorder()
 	h.ServeHTTP(initRec, initReq)
-	if initRec.Code != http.StatusOK ||
-		!strings.Contains(initRec.Body.String(), `"src":"https://mcp.ngxc.io.vn/icon.png"`) ||
-		!strings.Contains(initRec.Body.String(), `"src":"https://mcp.ngxc.io.vn/favicon.svg"`) {
-		t.Fatalf("expected serverInfo.icons in initialize response, got %d: %s", initRec.Code, initRec.Body.String())
+	if initRec.Code != http.StatusOK || strings.Contains(initRec.Body.String(), `"icons"`) {
+		t.Fatalf("expected initialize response without serverInfo.icons, got %d: %s", initRec.Code, initRec.Body.String())
 	}
 }
 
