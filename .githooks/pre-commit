@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. Check staged Go files with gofmt
+staged_go=$(git diff --cached --name-only --diff-filter=ACM | grep '\.go$' || true)
+if [ -n "$staged_go" ]; then
+  unfmt=$(echo "$staged_go" | xargs gofmt -l)
+  if [ -n "$unfmt" ]; then
+    echo "ERROR: Unformatted Go files (run gofmt -w):"
+    echo "$unfmt"
+    exit 1
+  fi
+fi
+
+# 2. Block obvious secret/private key files
+staged_files=$(git diff --cached --name-only --diff-filter=ACM || true)
+if echo "$staged_files" | grep -Eq '(^|/)(\.env|id_rsa|id_ed25519|session\.json|.*\.pem|.*\.key)$'; then
+  echo "ERROR: Refusing to commit potential secret file:"
+  echo "$staged_files" | grep -E '(^|/)(\.env|id_rsa|id_ed25519|session\.json|.*\.pem|.*\.key)$'
+  exit 1
+fi
+
+# 3. Run go vet when Go files are staged
+if [ -n "$staged_go" ]; then
+  go vet ./...
+fi
