@@ -230,14 +230,11 @@ func (r *Registry) boardTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "board",
-			Description: "Atomic multi-agent task queue and group messageboard stored outside the git tree.",
+			Description: "Multi-agent queue, rooms, health, skills, archive.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action": map[string]any{
-						"type": "string",
-						"enum": []string{"status", "join", "inbox", "who", "health", "skills", "archive", "enqueue", "next", "done", "fail", "ping", "say", "reap"},
-					},
+					"action":    map[string]any{"type": "string"},
 					"agent":     map[string]any{"type": "string"},
 					"task":      map[string]any{"type": "string"},
 					"area":      map[string]any{"type": "string"},

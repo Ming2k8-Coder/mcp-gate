@@ -243,6 +243,8 @@ func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.commitTools()...)
 	r.tools = append(r.tools, r.worktreeTools()...)
 	r.tools = append(r.tools, r.boardTools()...)
+	r.tools = append(r.tools, r.workerPoolTools()...)
+	r.tools = append(r.tools, r.sandboxPatchTools()...)
 	r.tools = append(r.tools, r.shellTools()...)
 	r.tools = append(r.tools, r.networkTools()...)
 	r.tools = append(r.tools, r.skillTools()...)

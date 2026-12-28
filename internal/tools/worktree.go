@@ -14,14 +14,11 @@ func (r *Registry) worktreeTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "git_worktree",
-			Description: "List, create, or remove git worktrees with safe symlink handling (e.g. node_modules).",
+			Description: "Git worktree list/create/remove.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action": map[string]any{
-						"type": "string",
-						"enum": []string{"list", "create", "remove"},
-					},
+					"action":       map[string]any{"type": "string"},
 					"path":         map[string]any{"type": "string"},
 					"branch":       map[string]any{"type": "string"},
 					"base":         map[string]any{"type": "string"},
