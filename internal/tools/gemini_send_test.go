@@ -52,4 +52,12 @@ func TestSendGeminiMessage(t *testing.T) {
 	if !strings.Contains(gotFReq, "c_9ca34848a82a95da") || !strings.Contains(gotFReq, "hello leader") {
 		t.Fatalf("unexpected f.req: %s", gotFReq)
 	}
+
+	// Spawn a new agent conversation (empty convID + role prompt).
+	if _, err := spawnGeminiAgent(context.Background(), srv.Client(), srv.URL, cookieFile, "fe-2", "fix navbar"); err != nil {
+		t.Fatalf("spawnGeminiAgent failed: %v", err)
+	}
+	if !strings.Contains(gotFReq, "fe-2") || !strings.Contains(gotFReq, "role: fe") || !strings.Contains(gotFReq, "fix navbar") {
+		t.Fatalf("unexpected spawn f.req: %s", gotFReq)
+	}
 }

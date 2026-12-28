@@ -129,3 +129,20 @@ func sendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookie
 	}
 	return string(body), nil
 }
+
+// spawnGeminiAgent starts a new Gemini Web conversation (convID="") seeded with
+// the role-specific onboarding prompt inferred from agentID.
+func spawnGeminiAgent(ctx context.Context, client *http.Client, baseURL, cookiePath, agentID, taskNote string) (string, error) {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return "", fmt.Errorf("agentID is required")
+	}
+	role := inferBoardRole(agentID)
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %s (role: %s). %s\n", agentID, role.Role, role.Summary)
+	fmt.Fprintf(&b, "Use board { action: \"join\", agent: %q } then board { action: \"next\", agent: %q }.\n", agentID, agentID)
+	if note := strings.TrimSpace(taskNote); note != "" {
+		fmt.Fprintf(&b, "Task context: %s\n", note)
+	}
+	return sendGeminiMessage(ctx, client, baseURL, cookiePath, "", b.String())
+}
