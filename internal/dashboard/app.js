@@ -701,7 +701,7 @@
   }
 
   // Navigation tabs (sidebar on desktop, underline tabs on narrow screens)
-  const TAB_ORDER = ['overview', 'security', 'skills', 'activity'];
+  const TAB_ORDER = ['overview', 'security', 'skills', 'activity', 'swarm'];
   function setActiveTab(name, updateHash) {
     if (!TAB_ORDER.includes(name)) name = 'overview';
     document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
