@@ -540,7 +540,12 @@ func (s *Server) handleOAuthAuthorizePost(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, target, http.StatusFound)
 		return
 	}
-	target, err := s.oauth.ApproveAuthRequest(reqID, form.Get("master_token"), s.cfg.GetToken(), false)
+	submitted := strings.TrimSpace(form.Get("master_token"))
+	expected := s.cfg.GetToken()
+	if _, ok := verifyAgentLink(submitted); ok {
+		expected = submitted
+	}
+	target, err := s.oauth.ApproveAuthRequest(reqID, submitted, expected, false)
 	if err != nil {
 		if err.Error() == "invalid master token" && !s.oauth.AllowAuthAttempt(remoteRateKey(r)) {
 			renderOAuthMessagePage(w, http.StatusTooManyRequests, "Too Many Attempts", "Rate limited. Wait a minute before trying again.", false)
