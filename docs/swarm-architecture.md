@@ -1,0 +1,41 @@
+# Swarm & Multi-Agent Architecture
+
+`mcp-gate` supports coordinating multiple AI agents (including multiple Gemini Web accounts and multiple chat sessions sharing one MCP link) with zero external Go dependencies.
+
+## 1. Two-Tier NAT-Style Identity (`endpoint:agent`)
+
+Implemented in `internal/security/endpoint_nat.go`:
+
+- **Public endpoint (`EndpointPolicy`)**: each MCP link/account (e.g. `gem-1`, `gem-2`) defines its own `ReadOnly`, `AllowShell`, `AllowedRoles`, and `MaxAgents` cap (`0` = unlimited).
+- **Private virtual agent**: multiple virtual agents (`fe-1`, `be-1`, `qa-1`, `rev-1`) can share one endpoint link using canonical addresses like `gem-1:fe-1` and `gem-1:be-1`.
+- **Safe multiplexing**: `EndpointNAT.Admit` enforces `MaxAgents` for new distinct agents while allowing already-active agents to continue seamlessly.
+
+## 2. Atomic Task Queue & Messageboard (`board`)
+
+Implemented in `internal/tools/board.go`, `board_state.go`, `board_extra.go`, and `board_lock_*.go`:
+
+- Stored outside the git tree (`$MCP_GATE_BOARD_DIR` or `~/.config/mcp-gate/board/<workspace>.json`).
+- Protected by both an in-process mutex and cross-process `flock` (`.lock` file) + atomic temp-file writes.
+- Automatic role inference from agent prefixes (`leader`/`lead-`, `fe-`/`ui-`, `be-`/`rs-`/`rust-`, `qa-`/`ci-`, `rev-`/`review-`, `feat-`, `perf-`/`bench-`, `ops-`).
+- Supported actions: `status`, `join`, `inbox`, `who`, `health`, `skills`, `archive`, `enqueue`, `next`, `done`, `fail` (`requeue`), `ping`, `say`, `reap` (`dry_run`).
+- `findBranchConflict` skips pending tasks whose `branch` is already claimed by another agent.
+
+## 3. Worker Pool without Quota Polling (`worker_pool`)
+
+Implemented in `internal/tools/workers.go`:
+
+- Tracks per-worker usage from the server side (`calls`, `errors`, `respBytes`, `lastSeenAt`).
+- Supports `idle`, `busy`, `cooldown` (TTL auto-expiry), and `paused` states.
+- `pick` selects the least-used available worker for a role/area.
+
+## 4. Safe Checkpoints & Isolation
+
+- **`git_worktree`** (`internal/tools/worktree.go`): isolated worktree creation/removal with safe symlink handling and rejection of flag-like refs (`-...`).
+- **`patch_rollback`** (`internal/tools/sandbox_patch.go`): saves `git diff --no-ext-diff HEAD` outside the repo and reverse-applies safely via `git apply -R --check` (supports `dry_run: true`).
+- **`compactCommandOutput`** (`internal/tools/compact_output.go`): RTK-style ANSI stripping, `\r` frame collapsing, duplicate line folding `(xN)`, and head-tail omission wired into `execute_command`.
+
+## 5. Quality Gates & CI
+
+- **`.golangci.yml`** + **`make lint`**: `gofmt -l`, `go vet ./...`, and `golangci-lint` (when installed).
+- **`.githooks/pre-commit`** + **`make install-hooks`**: staged `gofmt` check, secret filename guard, and `go vet ./...`.
+- **`.github/workflows/ci.yml`**: `Test & Vet` (`go vet`, `golangci-lint` new issues, `go build`, `go test -race -count=1 ./...`) and non-blocking `Refactor Warnings` for non-test `.go` files over 500 lines.
