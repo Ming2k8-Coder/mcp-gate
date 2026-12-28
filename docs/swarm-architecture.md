@@ -40,7 +40,24 @@ Implemented in `internal/tools/workers.go`:
 - **`.githooks/pre-commit`** + **`make install-hooks`**: staged `gofmt` check, secret filename guard, and `go vet ./...`.
 - **`.github/workflows/ci.yml`**: `Test & Vet` (`go vet`, `golangci-lint` new issues, `go build`, `go test -race -count=1 ./...`) and non-blocking `Refactor Warnings` for non-test `.go` files over 500 lines.
 
-## 6. Gemini Web Quota Notes (`/usage`)
+## 6. Scoped Agent Links (`mcpag_...`)
+
+Implemented in `internal/server/agent_links_api.go` and `internal/server/server.go`:
+
+- Per-agent scoped tokens with prefix `mcpag_...` can be generated, copied, and revoked from the Orchestra dashboard without exposing the master token.
+- Bound to `security.AgentIdentity` (ID, role, `readOnly`, `allowShell`) across both direct MCP auth and `/oauth/authorize` consent approval.
+- Management endpoints:
+  - `GET /api/agent-links` — list active scoped agent token entries.
+  - `POST /api/agent-links/generate` — create a token (`{ id, role, readOnly, allowShell }`; returns `{ ok, entry, token }`).
+  - `POST /api/agent-links/revoke` — revoke by `{ id }` (`{ ok, removed }`).
+
+## 7. Orchestra Dashboard & Gemini Web Helpers
+
+- **Orchestra view (`internal/dashboard/`)**: auto-discovers agent nodes, displays live event packet animation, keeps the discovered agent count on Overview, and uses `CallInternal` (`internal/tools/registry.go`) for `/api/swarm` polling so background refreshes do not pollute Recent Tool Calls.
+- **Direct Gemini Web send (`POST /api/gemini/send`)**: implemented in `internal/server/gemini_api.go` and `internal/tools/gemini_send.go` (accepts `{ convId, prompt, cookiePath }`, defaulting to `~/.config/mcp-gate/cookies/gem-1.json`, and exposes a quick Resume control in the dashboard).
+- **Tool-permission blocker detection (`internal/tools/gemini_allow.go`)**: provides `DetectGeminiBlocker(text)` (Vietnamese and English prompts) and `GeminiAutoAllowJS` for clicking `"Luôn cho phép"` / `"Always allow"` prompts.
+
+## 8. Gemini Web Quota Notes (`/usage`)
 
 Verified via Firefox DevTools MCP on `https://gemini.google.com/usage`:
 
