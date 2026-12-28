@@ -390,7 +390,7 @@ func (r *Registry) shellTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				out := res.Output
+				out := compactCommandOutput(res.Output, 200)
 				if out == "" {
 					out = "(no output)"
 				}
