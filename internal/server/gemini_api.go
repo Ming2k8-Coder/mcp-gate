@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -9,8 +11,28 @@ import (
 	"swarm-gate/internal/tools"
 )
 
+func resolveCookieForEndpoint(endpointID, explicitPath string) (string, int, string) {
+	cookiePath := strings.TrimSpace(explicitPath)
+	if cookiePath == "" {
+		dir, err := tools.DefaultGeminiCookiesDir()
+		if err != nil {
+			return "", http.StatusInternalServerError, "cannot resolve cookies dir"
+		}
+		resolved, err := tools.ResolveGeminiCookiePath(dir, endpointID)
+		if err != nil {
+			return "", http.StatusBadRequest, err.Error()
+		}
+		cookiePath = resolved
+	}
+	if rep, err := tools.CheckGeminiCookieFile(cookiePath, time.Now()); err == nil && rep.Exists && rep.WorldReadable {
+		return "", http.StatusForbidden, "cookie file is world-readable; run chmod 600"
+	}
+	return cookiePath, 0, ""
+}
+
 func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Agent      string `json:"agent"`
 		ConvID     string `json:"convId"`
 		Prompt     string `json:"prompt"`
 		EndpointID string `json:"endpointId"`
@@ -20,28 +42,87 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
 		return
 	}
-	cookiePath := strings.TrimSpace(req.CookiePath)
-	if cookiePath == "" {
-		dir, err := tools.DefaultGeminiCookiesDir()
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot resolve cookies dir"})
-			return
+	convID := strings.TrimSpace(req.ConvID)
+	endpointID := strings.TrimSpace(req.EndpointID)
+	var reg *tools.GeminiChatRegistry
+	if req.Agent != "" {
+		if path, err := tools.DefaultGeminiChatsPath(); err == nil {
+			reg = tools.NewGeminiChatRegistry(path)
+			if slot, ok, err := reg.Get(req.Agent); err == nil && ok {
+				if convID == "" {
+					convID = slot.ConvID
+				}
+				if endpointID == "" {
+					endpointID = slot.EndpointID
+				}
+			}
 		}
-		resolved, err := tools.ResolveGeminiCookiePath(dir, req.EndpointID)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
-		}
-		cookiePath = resolved
 	}
-	if rep, err := tools.CheckGeminiCookieFile(cookiePath, time.Now()); err == nil && rep.Exists && rep.WorldReadable {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cookie file is world-readable; run chmod 600", "mode": rep.Mode})
+	cookiePath, errCode, errMsg := resolveCookieForEndpoint(endpointID, req.CookiePath)
+	if errCode != 0 {
+		writeJSON(w, errCode, map[string]any{"error": errMsg})
 		return
 	}
-	body, err := tools.SendGeminiMessage(r.Context(), nil, "https://gemini.google.com", cookiePath, req.ConvID, req.Prompt)
+	body, err := tools.SendGeminiMessage(r.Context(), nil, "https://gemini.google.com", cookiePath, convID, req.Prompt)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bytes": len(body)})
+	parsed := tools.ParseGeminiStreamGenerate([]byte(body))
+	if reg != nil && req.Agent != "" {
+		_ = reg.UpdateTurn(req.Agent, parsed.ConvID, parsed.ResponseID, parsed.ChoiceID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"bytes":      len(body),
+		"convId":     parsed.ConvID,
+		"responseId": parsed.ResponseID,
+		"choiceId":   parsed.ChoiceID,
+		"text":       parsed.Text,
+	})
+}
+
+func (s *Server) handleGeminiBroadcast(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Agents      []string `json:"agents"`
+		Prompt      string   `json:"prompt"`
+		Concurrency int      `json:"concurrency"`
+		TimeoutSec  int      `json:"timeoutSec"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	path, err := tools.DefaultGeminiChatsPath()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot resolve chat registry path"})
+		return
+	}
+	reg := tools.NewGeminiChatRegistry(path)
+	all, err := reg.List()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	var slots []tools.GeminiChatSlot
+	for _, a := range req.Agents {
+		if slot, ok := all[strings.TrimSpace(a)]; ok {
+			slots = append(slots, slot)
+		}
+	}
+	timeout := time.Duration(req.TimeoutSec) * time.Second
+	results := tools.BroadcastGeminiStandup(r.Context(), slots, req.Prompt, req.Concurrency, timeout,
+		func(ctx context.Context, slot tools.GeminiChatSlot, prompt string) (int, error) {
+			cp, code, msg := resolveCookieForEndpoint(slot.EndpointID, "")
+			if code != 0 {
+				return 0, errors.New(msg)
+			}
+			b, err := tools.SendGeminiMessage(ctx, nil, "https://gemini.google.com", cp, slot.ConvID, prompt)
+			if err != nil {
+				return 0, err
+			}
+			return len(b), nil
+		},
+	)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
 }
