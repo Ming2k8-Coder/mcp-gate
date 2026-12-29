@@ -33,6 +33,7 @@ Implemented in `internal/tools/workers.go`:
 - **`git_worktree`** (`internal/tools/worktree.go`): isolated worktree creation/removal with safe symlink handling and rejection of flag-like refs (`-...`).
 - **`patch_rollback`** (`internal/tools/sandbox_patch.go`): saves `git diff --no-ext-diff HEAD` outside the repo and reverse-applies safely via `git apply -R --check` (supports `dry_run: true`).
 - **`compactCommandOutput`** (`internal/tools/compact_output.go`): RTK-style ANSI stripping, `\r` frame collapsing, duplicate line folding `(xN)`, and head-tail omission wired into `execute_command`.
+- **Optional dependencies policy**: see [`docs/optional-deps.md`](optional-deps.md) — core `go.mod` stays zero external deps; optional tooling lives in isolated submodules.
 
 ## 5. Quality Gates & CI
 
