@@ -1,0 +1,36 @@
+name: PR Template Bot Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to validate"
+        required: true
+        type: string
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  check-template:
+    name: Validate PR Sections
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required PR sections
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          body=$(gh pr view "$PR_NUMBER" --json body --jq '.body')
+          missing=""
+          for sec in "## Summary" "## Evidence" "## Checklist"; do
+            if ! echo "$body" | grep -qi "$sec"; then
+              missing="${missing}\n- Missing \`${sec}\`"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            gh pr comment "$PR_NUMBER" --body "🤖 **PR Template Check failed:**${missing}"
+            exit 1
+          fi
+          gh pr comment "$PR_NUMBER" --body "🤖 **PR Template Check passed:** all required sections present."

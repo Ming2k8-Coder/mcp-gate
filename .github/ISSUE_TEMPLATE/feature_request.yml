@@ -1,0 +1,26 @@
+name: Feature request
+description: Propose a new feature or isolated optional-deps module
+labels: ["feat"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Goal
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Note whether this belongs in core (0 deps) or an isolated submodule (docs/optional-deps.md).
+    validations:
+      required: true
+  - type: textarea
+    id: ac
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Unit tests pass with -race
+        - [ ] Root go.mod stays 0 external deps
+    validations:
+      required: true
