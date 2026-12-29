@@ -245,6 +245,7 @@ func (r *Registry) boardTools() []ToolDef {
 					case "health":
 						h := buildBoardHealth(st.Tasks, a.StaleMin)
 						h["workspace"] = ws.Name
+						attachDiskFree(h, ws.Path)
 						out, _ := json.MarshalIndent(h, "", "  ")
 						result = string(out)
 						return nil
