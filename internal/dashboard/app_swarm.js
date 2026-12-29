@@ -334,6 +334,85 @@
   }
   syncNotifyBtn();
 
+
+  async function loadGeminiPool() {
+    const body = document.getElementById('swAccPoolBody');
+    const pill = document.getElementById('swAccPill');
+    if (!body) return;
+    try {
+      const r = await fetch('/api/gemini/pool', { cache: 'no-store' });
+      const d = await r.json();
+      const list = Array.isArray(d.profiles) ? d.profiles : [];
+      if (pill) pill.textContent = `${list.length} profiles`;
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="5" class="muted">No cookie profiles found in ~/.config/swarm-gate/cookies/.</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map((p) => {
+        const badge = p.ok ? '<span class="pill ok">OK</span>' : '<span class="pill warn">CHECK</span>';
+        const issues = []
+          .concat(p.worldReadable ? ['world-readable'] : [])
+          .concat((p.missing || []).map((m) => `missing:${m}`))
+          .concat((p.expired || []).map((m) => `expired:${m}`))
+          .concat(p.warnings || []);
+        return `<tr><td><strong>${esc(p.endpointId)}</strong></td><td>${esc(p.mode || '-')}</td><td>${esc(p.cookieCount ?? 0)}</td><td>${badge}</td><td class="muted">${esc(issues.join(', ') || '-')}</td></tr>`;
+      }).join('');
+    } catch (err) {
+      body.innerHTML = `<tr><td colspan="5" class="muted">Pool check failed: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  const ROLE_TPL = {
+    leader: 'You are leader on swarm-gate. Check board(health/status), resolve blockers, verify PRs.',
+    fe: 'You are fe-1 (ui). Call board(next) for ui tasks, use git_worktree, verify checks, open PR, call board(done).',
+    be: 'You are be-1 (go/rust). Call board(next) for backend tasks, use git_worktree, run vet/tests, call board(done).',
+    qa: 'You are qa-1 (qa/ci). Check failing CI/review findings, fix narrowly, report in #ci.',
+    rev: 'You are rev-1 (read-only). Audit PR diffs against repo standards and post concise checklist in #ci.',
+    ops: 'You are ops-1 (ops). Run board(health/reap), check disk headroom, clean orphan worktrees.',
+  };
+
+  const accRefreshBtn = document.getElementById('swAccRefreshBtn');
+  if (accRefreshBtn) accRefreshBtn.addEventListener('click', loadGeminiPool);
+
+  const roleBtn = document.getElementById('gemRoleTemplateBtn');
+  if (roleBtn) {
+    roleBtn.addEventListener('click', () => {
+      const role = document.getElementById('gemRoleSelect')?.value || 'fe';
+      const inp = document.getElementById('gemPromptInput');
+      if (inp) inp.value = ROLE_TPL[role] || ROLE_TPL.fe;
+    });
+  }
+
+  const bcastBtn = document.getElementById('gemBroadcastBtn');
+  if (bcastBtn) {
+    bcastBtn.addEventListener('click', async () => {
+      const out = document.getElementById('gemSendOut');
+      const rawAgents = (document.getElementById('gemBroadcastAgents')?.value || '').trim();
+      const prompt = (document.getElementById('gemPromptInput')?.value || '').trim();
+      const agents = rawAgents.split(',').map((s) => s.trim()).filter(Boolean);
+      if (!agents.length || !prompt) {
+        if (out) out.textContent = 'Enter comma-separated agents and a prompt first.';
+        return;
+      }
+      if (out) out.textContent = `Broadcasting to ${agents.join(', ')}...`;
+      try {
+        const r = await fetch('/api/gemini/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agents, prompt, concurrency: 3, timeoutSec: 20 }),
+        });
+        const d = await r.json();
+        const res = Array.isArray(d.results) ? d.results : [];
+        const okN = res.filter((x) => x.ok).length;
+        if (out) out.textContent = `Broadcast done: ${okN}/${res.length} OK`;
+      } catch (err) {
+        if (out) out.textContent = 'Broadcast error: ' + err.message;
+      }
+    });
+  }
+
+  loadGeminiPool();
+
   loadSwarm();
   setInterval(() => {
     const panel = document.getElementById('tab-swarm');

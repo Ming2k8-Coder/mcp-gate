@@ -378,12 +378,41 @@
       </div>
 
       <div class="card">
-        <h3><span>Send to Gemini Web</span></h3>
+        <h3>
+          <span>Account Pool &amp; Cookie Health</span>
+          <span class="card-head-actions">
+            <button id="swAccRefreshBtn" type="button">Refresh</button>
+            <span class="pill" id="swAccPill">0 profiles</span>
+          </span>
+        </h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Profile</th><th>Mode</th><th>Cookies</th><th>Status</th><th>Issues</th></tr></thead>
+            <tbody id="swAccPoolBody"><tr><td colspan="5" class="muted">No cookie profiles found.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span>Send / Spawn / Standup Broadcast (Gemini Web)</span></h3>
         <div class="row">
-          <input type="text" id="gemConvIdInput" placeholder="Conv ID (e.g. 9ca34848a82a95da for Leader)" style="max-width:260px">
+          <input type="text" id="gemConvIdInput" placeholder="Conv ID or agent (e.g. fe-1)" style="max-width:230px">
           <input type="text" id="gemPromptInput" placeholder="Prompt or command...">
           <button id="gemSendBtn" class="primary" type="button">Send</button>
           <button id="gemResumeBtn" type="button">Resume</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <select id="gemRoleSelect" style="max-width:130px">
+            <option value="fe">fe</option>
+            <option value="be">be</option>
+            <option value="qa">qa</option>
+            <option value="rev">rev</option>
+            <option value="ops">ops</option>
+            <option value="leader">leader</option>
+          </select>
+          <button id="gemRoleTemplateBtn" type="button">Load Role Prompt</button>
+          <input type="text" id="gemBroadcastAgents" placeholder="Broadcast agents (e.g. fe-1,be-1,qa-1)" style="max-width:260px">
+          <button id="gemBroadcastBtn" type="button">Broadcast Standup</button>
         </div>
         <div class="err-msg" id="gemSendOut"></div>
       </div>

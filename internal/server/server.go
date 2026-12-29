@@ -221,6 +221,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGeminiSend(w, r)
 	case r.Method == http.MethodPost && path == "/api/gemini/broadcast":
 		s.handleGeminiBroadcast(w, r)
+	case r.Method == http.MethodGet && path == "/api/gemini/pool":
+		s.handleGeminiPool(w, r)
 
 	case r.Method == http.MethodPost && path == "/call":
 		s.handleConvenienceCall(w, r)

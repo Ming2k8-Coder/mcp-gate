@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -125,4 +128,60 @@ func (s *Server) handleGeminiBroadcast(w http.ResponseWriter, r *http.Request) {
 		},
 	)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+}
+
+func (s *Server) handleGeminiPool(w http.ResponseWriter, r *http.Request) {
+	dir, err := tools.DefaultGeminiCookiesDir()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot resolve cookies dir"})
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profiles": []any{}})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	type profileView struct {
+		EndpointID    string   `json:"endpointId"`
+		Mode          string   `json:"mode"`
+		OK            bool     `json:"ok"`
+		WorldReadable bool     `json:"worldReadable"`
+		CookieCount   int      `json:"cookieCount"`
+		Missing       []string `json:"missing,omitempty"`
+		Expired       []string `json:"expired,omitempty"`
+		Warnings      []string `json:"warnings,omitempty"`
+	}
+	var out []profileView
+	now := time.Now()
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name(), ".json")
+		p, err := tools.ResolveGeminiCookiePath(dir, id)
+		if err != nil {
+			continue
+		}
+		rep, err := tools.CheckGeminiCookieFile(filepath.Clean(p), now)
+		if err != nil {
+			out = append(out, profileView{EndpointID: id, OK: false, Warnings: []string{err.Error()}})
+			continue
+		}
+		out = append(out, profileView{
+			EndpointID:    id,
+			Mode:          rep.Mode,
+			OK:            rep.OK,
+			WorldReadable: rep.WorldReadable,
+			CookieCount:   rep.CookieCount,
+			Missing:       rep.Missing,
+			Expired:       rep.Expired,
+			Warnings:      rep.Warnings,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].EndpointID < out[j].EndpointID })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profiles": out})
 }
