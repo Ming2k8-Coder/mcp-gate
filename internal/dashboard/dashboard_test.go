@@ -1,0 +1,26 @@
+package dashboard
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEmbeddedAssetsNonEmpty(t *testing.T) {
+	if len(HTML) == 0 || !strings.Contains(strings.ToLower(HTML), "<!doctype html>") {
+		t.Fatalf("expected non-empty embedded index.html with doctype, got len=%d", len(HTML))
+	}
+	if len(CSS) == 0 {
+		t.Fatal("expected non-empty embedded style.css")
+	}
+	if len(appCoreJS) == 0 || len(appSwarmJS) == 0 || len(appOverviewJS) == 0 {
+		t.Fatalf("expected all embedded JS modules non-empty: core=%d swarm=%d overview=%d",
+			len(appCoreJS), len(appSwarmJS), len(appOverviewJS))
+	}
+	if !strings.Contains(JS, appCoreJS) || !strings.Contains(JS, appSwarmJS) || !strings.Contains(JS, appOverviewJS) {
+		t.Fatal("expected combined JS bundle to include core, swarm, and overview modules")
+	}
+	if len(IconSVG) == 0 || len(IconPNG) == 0 || len(FaviconICO) == 0 {
+		t.Fatalf("expected non-empty icon assets: svg=%d png=%d ico=%d",
+			len(IconSVG), len(IconPNG), len(FaviconICO))
+	}
+}
