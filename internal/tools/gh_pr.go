@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"swarm-gate/internal/security"
 )
 
 // ghExecFunc allows deterministic unit testing of gh_pr without hitting GitHub.
@@ -72,7 +74,7 @@ func (r *Registry) ghTools() []ToolDef {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"create", "edit", "merge", "view"}},
+					"action":       map[string]any{"type": "string", "enum": []string{"create", "edit", "merge", "view", "comment", "comments"}},
 					"number":       map[string]any{"type": "integer"},
 					"title":        map[string]any{"type": "string"},
 					"body":         map[string]any{"type": "string"},
@@ -241,7 +243,78 @@ func (r *Registry) runGHPR(ctx context.Context, raw json.RawMessage) (string, er
 			recoveryHint: "pass a specific PR number or view on GitHub",
 		}), nil
 
+	case "comment":
+		if a.Body == nil || strings.TrimSpace(*a.Body) == "" {
+			return "", errors.New("body is required for action=comment")
+		}
+		agent := "agent"
+		if id, ok := security.AgentIdentityFromContext(ctx); ok && strings.TrimSpace(id.ID) != "" {
+			agent = id.ID
+		}
+		tag := strings.TrimSpace(a.Title)
+		if tag == "" {
+			tag = "info"
+		}
+		formatted := formatGHComment(agent, tag, *a.Body)
+		args := []string{"pr", "comment"}
+		if a.Number > 0 {
+			args = append(args, strconv.Itoa(a.Number))
+		}
+		args = append(args, "--body-file", "-")
+		code, out, err := r.runGH(ctx, args, formatted, 30*time.Second)
+		if err != nil {
+			return "", err
+		}
+		if code != 0 {
+			return "", fmt.Errorf("gh pr comment failed (exit %d): %s", code, out)
+		}
+		if out == "" {
+			return "OK", nil
+		}
+		return out, nil
+
+	case "comments":
+		args := []string{"pr", "view"}
+		if a.Number > 0 {
+			args = append(args, strconv.Itoa(a.Number))
+		}
+		args = append(args, "--json", "comments,author")
+		code, out, err := r.runGH(ctx, args, "", 30*time.Second)
+		if err != nil {
+			return "", err
+		}
+		if code != 0 {
+			return "", fmt.Errorf("gh pr view comments failed (exit %d): %s", code, out)
+		}
+		var payload struct {
+			Author struct {
+				Login string `json:"login"`
+			} `json:"author"`
+			Comments []struct {
+				ID        string `json:"id"`
+				CreatedAt string `json:"createdAt"`
+				Body      string `json:"body"`
+				URL       string `json:"url"`
+				Author    struct {
+					Login string `json:"login"`
+				} `json:"author"`
+			} `json:"comments"`
+		}
+		if err := json.Unmarshal([]byte(out), &payload); err != nil {
+			return "", fmt.Errorf("parse gh comments JSON: %w", err)
+		}
+		parsed := make([]ParsedGHComment, 0, len(payload.Comments))
+		for i, c := range payload.Comments {
+			parsed = append(parsed, parseGHComment(int64(i+1), c.Author.Login, c.CreatedAt, c.Body, c.URL, payload.Author.Login))
+		}
+		enc, _ := json.MarshalIndent(parsed, "", "  ")
+		return applyInlineBudget(ctx, r, string(enc), budgetOpts{
+			maxBytes:     DefaultInlineBytes,
+			spillTag:     "gh_pr_comments",
+			recoveryHint: "pass a specific PR number or view on GitHub",
+		}), nil
+
 	default:
-		return "", fmt.Errorf("unknown action %q (expected create, edit, merge, or view)", a.Action)
+		return "", fmt.Errorf("unknown action %q (expected create, edit, merge, view, comment, or comments)", a.Action)
 	}
 }
