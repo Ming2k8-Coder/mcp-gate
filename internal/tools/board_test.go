@@ -181,3 +181,64 @@ func TestBoardStrictRoutingPruneAndBranchLockCount(t *testing.T) {
 		t.Fatalf("expected 0 done tasks after prune-done, got: %s", st)
 	}
 }
+
+func TestBoardEvidenceLinkingContract(t *testing.T) {
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	reg, _, _ := newTestRegistry(t)
+	callErr := func(payload map[string]any) (string, error) {
+		t.Helper()
+		raw, _ := json.Marshal(payload)
+		return reg.Call(context.Background(), "board", raw)
+	}
+	call := func(payload map[string]any) string {
+		t.Helper()
+		out, err := callErr(payload)
+		if err != nil {
+			t.Fatalf("board %v failed: %v", payload["action"], err)
+		}
+		return out
+	}
+
+	call(map[string]any{"action": "enqueue", "task": "ev-1", "area": "ui", "priority": 1})
+	call(map[string]any{"action": "next", "agent": "fe-1", "wait_sec": 0})
+
+	// Strict mode rejects missing evidence.
+	if _, err := callErr(map[string]any{"action": "done", "agent": "fe-1", "task": "ev-1", "require_evidence": true}); err == nil {
+		t.Fatal("expected error when require_evidence=true without evidence")
+	}
+	// Rejects non-zero exit code.
+	if _, err := callErr(map[string]any{
+		"action": "done", "agent": "fe-1", "task": "ev-1",
+		"commit_sha": "abc1234", "check_name": "go-test", "exit_code": 1, "output_hash": "deadbeef1234",
+	}); err == nil {
+		t.Fatal("expected error for non-zero exit code")
+	}
+	// Rejects invalid commit SHA.
+	if _, err := callErr(map[string]any{
+		"action": "done", "agent": "fe-1", "task": "ev-1", "require_evidence": true,
+		"commit_sha": "not-a-sha", "check_name": "go-test", "exit_code": 0, "output_hash": "deadbeef1234",
+	}); err == nil {
+		t.Fatal("expected error for invalid commit SHA")
+	}
+
+	// Succeeds with valid evidence under SWARM_GATE_STRICT_EVIDENCE=1.
+	t.Setenv("SWARM_GATE_STRICT_EVIDENCE", "1")
+	out := call(map[string]any{
+		"action": "done", "agent": "fe-1", "task": "ev-1", "note": "verified",
+		"evidence": map[string]any{
+			"commitSha":   "6e5846f",
+			"checkName":   "go-test-race",
+			"exitCode":    0,
+			"outputHash":  "sha256:abcdef1234567890",
+			"outputBytes": 512,
+			"diffStats":   "3 files changed, 80 insertions(+)",
+		},
+	})
+	if !strings.Contains(out, `"commitSha":"6e5846f"`) || !strings.Contains(out, `"checkName":"go-test-race"`) {
+		t.Fatalf("expected persisted evidence in done output, got: %s", out)
+	}
+	st := call(map[string]any{"action": "status"})
+	if !strings.Contains(st, `"outputBytes": 512`) {
+		t.Fatalf("expected outputBytes in status output, got: %s", st)
+	}
+}

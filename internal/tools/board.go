@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -19,48 +20,64 @@ func (r *Registry) boardTools() []ToolDef {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":    map[string]any{"type": "string"},
-					"agent":     map[string]any{"type": "string"},
-					"task":      map[string]any{"type": "string"},
-					"area":      map[string]any{"type": "string"},
-					"branch":    map[string]any{"type": "string"},
-					"file":      map[string]any{"type": "string"},
-					"note":      map[string]any{"type": "string"},
-					"pr":        map[string]any{"type": "string"},
-					"room":      map[string]any{"type": "string"},
-					"to":        map[string]any{"type": "string"},
-					"topic":     map[string]any{"type": "string"},
-					"keep":      map[string]any{"type": "integer"},
-					"priority":  map[string]any{"type": "integer"},
-					"wait_sec":  map[string]any{"type": "integer"},
-					"stale_min": map[string]any{"type": "integer"},
-					"requeue":   map[string]any{"type": "boolean"},
-					"dry_run":   map[string]any{"type": "boolean"},
-					"limit":     map[string]any{"type": "integer"},
+					"action":           map[string]any{"type": "string"},
+					"agent":            map[string]any{"type": "string"},
+					"task":             map[string]any{"type": "string"},
+					"area":             map[string]any{"type": "string"},
+					"branch":           map[string]any{"type": "string"},
+					"file":             map[string]any{"type": "string"},
+					"note":             map[string]any{"type": "string"},
+					"pr":               map[string]any{"type": "string"},
+					"room":             map[string]any{"type": "string"},
+					"to":               map[string]any{"type": "string"},
+					"topic":            map[string]any{"type": "string"},
+					"keep":             map[string]any{"type": "integer"},
+					"priority":         map[string]any{"type": "integer"},
+					"wait_sec":         map[string]any{"type": "integer"},
+					"stale_min":        map[string]any{"type": "integer"},
+					"requeue":          map[string]any{"type": "boolean"},
+					"dry_run":          map[string]any{"type": "boolean"},
+					"limit":            map[string]any{"type": "integer"},
+					"require_evidence": map[string]any{"type": "boolean"},
+					"evidence":         map[string]any{"type": "object"},
+					"commit_sha":       map[string]any{"type": "string"},
+					"check_name":       map[string]any{"type": "string"},
+					"exit_code":        map[string]any{"type": "integer"},
+					"output_hash":      map[string]any{"type": "string"},
+					"output_bytes":     map[string]any{"type": "integer"},
+					"diff_stats":       map[string]any{"type": "string"},
 				},
 				"required": []string{"action"},
 			},
 			Write: false,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
-					Action   string `json:"action"`
-					Agent    string `json:"agent"`
-					Task     string `json:"task"`
-					Area     string `json:"area"`
-					Branch   string `json:"branch"`
-					File     string `json:"file"`
-					Note     string `json:"note"`
-					PR       string `json:"pr"`
-					Room     string `json:"room"`
-					To       string `json:"to"`
-					Topic    string `json:"topic"`
-					Keep     int    `json:"keep"`
-					Priority int    `json:"priority"`
-					WaitSec  int    `json:"wait_sec"`
-					StaleMin int    `json:"stale_min"`
-					Requeue  bool   `json:"requeue"`
-					DryRun   bool   `json:"dry_run"`
-					Limit    int    `json:"limit"`
+					Action          string         `json:"action"`
+					Agent           string         `json:"agent"`
+					Task            string         `json:"task"`
+					Area            string         `json:"area"`
+					Branch          string         `json:"branch"`
+					File            string         `json:"file"`
+					Note            string         `json:"note"`
+					PR              string         `json:"pr"`
+					Room            string         `json:"room"`
+					To              string         `json:"to"`
+					Topic           string         `json:"topic"`
+					Keep            int            `json:"keep"`
+					Priority        int            `json:"priority"`
+					WaitSec         int            `json:"wait_sec"`
+					StaleMin        int            `json:"stale_min"`
+					Requeue         bool           `json:"requeue"`
+					DryRun          bool           `json:"dry_run"`
+					Limit           int            `json:"limit"`
+					RequireEvidence bool           `json:"require_evidence"`
+					Evidence        *boardEvidence `json:"evidence"`
+					CommitSHA       string         `json:"commit_sha"`
+					CheckName       string         `json:"check_name"`
+					ExitCode        *int           `json:"exit_code"`
+					OutputHash      string         `json:"output_hash"`
+					OutputBytes     int64          `json:"output_bytes"`
+					DiffStats       string         `json:"diff_stats"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -395,6 +412,26 @@ func (r *Registry) boardTools() []ToolDef {
 								newStatus = "failed"
 							}
 						}
+						if action == "done" {
+							ev := a.Evidence
+							if ev == nil && (a.CommitSHA != "" || a.CheckName != "" || a.ExitCode != nil || a.OutputHash != "" || a.OutputBytes != 0 || a.DiffStats != "") {
+								ev = &boardEvidence{
+									CommitSHA:   strings.TrimSpace(a.CommitSHA),
+									CheckName:   strings.TrimSpace(a.CheckName),
+									ExitCode:    a.ExitCode,
+									OutputHash:  strings.TrimSpace(a.OutputHash),
+									OutputBytes: a.OutputBytes,
+									DiffStats:   strings.TrimSpace(a.DiffStats),
+								}
+							}
+							strict := a.RequireEvidence || os.Getenv("SWARM_GATE_STRICT_EVIDENCE") == "1"
+							if err := validateBoardEvidence(ev, strict); err != nil {
+								return err
+							}
+							if ev != nil {
+								st.Tasks[found].Evidence = ev
+							}
+						}
 						st.Tasks[found].Status = newStatus
 						st.Tasks[found].UpdatedAt = now
 						if a.PR != "" {
@@ -403,9 +440,13 @@ func (r *Registry) boardTools() []ToolDef {
 						if a.Note != "" {
 							st.Tasks[found].Result = a.Note
 						}
+						evMsg := strings.ToUpper(newStatus) + " " + tid + " " + a.Note
+						if ev := st.Tasks[found].Evidence; ev != nil && ev.CommitSHA != "" {
+							evMsg = strings.TrimSpace(evMsg) + fmt.Sprintf(" [sha=%s check=%s]", ev.CommitSHA, ev.CheckName)
+						}
 						st.Events = append(st.Events, boardEvent{
 							TS: now, Agent: agent, Room: "general", Tag: newStatus,
-							Msg: strings.ToUpper(newStatus) + " " + tid + " " + a.Note,
+							Msg: evMsg,
 						})
 						updatedTask := st.Tasks[found]
 						if newStatus == "done" {
