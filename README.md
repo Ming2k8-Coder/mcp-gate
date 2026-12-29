@@ -1,165 +1,163 @@
-# mcp-gate
+# swarm-gate
 
-Single static Go MCP bridge with batched file/search/edit tools, OAuth consent gate, allowlist-gated shell, HTTPS tunnel integration, and a built-in web dashboard — built with **zero external Go dependencies** (pure Go 1.24 stdlib).
+**Multi-agent MCP gateway & swarm control plane in pure Go** — turn local repositories, multiple AI accounts (Gemini Web, Gemini API, Claude, Cursor, etc.), and local `llama.cpp` fallback workers into a single coordinated, security-hardened **agent orchestra**.
 
-## Why mcp-gate
+> Core binary & module (`mcp-gate`, `go.mod`) keep **zero external Go dependencies** (pure Go 1.24 stdlib). Optional companion modules with third-party libraries live in isolated submodules so removing them never breaks core. See [`docs/optional-deps.md`](docs/optional-deps.md).
+>
+> *Originally evolved from [`ngxccc/mcp-gate`](https://github.com/ngxccc/mcp-gate); re-architected into a standalone swarm control plane.*
 
-Remote AI assistants talking to a local codebase usually burn round-trips and context tokens on dozens of tiny file reads, sequential edits, and raw command logs. `mcp-gate` exposes a compact, permissioned tool surface over HTTPS (`cloudflare`, `funnel`, or local-only `none`) designed for low call counts and tight wire budgets:
+---
 
-- **Batched exploration & editing:** `read_slices`, `batch_search`, `quick_outline`, `apply_edits` (atomic multi-file hunks with `dryRun`, `diff`, and `verify`), and `run_checks` (parallel checks with head-tail failure folding).
-- **Measured efficiency** *(from `docs/benchmarks/baseline.md`, Go `1.27.5` `linux/amd64`)*:
-  - `S1_explore_symbol`: **9 logical ops → 2 calls** (`2.76 KB` response vs `15.82 KB` naive, **−82.6% bytes**).
-  - `S2_refactor_batched`: **6 edits → 1 atomic call** (`1.67` calls / 10 ops vs `10.00` naive).
-  - `S5` schema budget: **22 tools** exposed in `10.51 KB` (`10,761 B`) total `tools/list` payload.
-- **Security by default:** project folder jail (opt-out only with `--dangerously-skip-jail`), master token & OAuth consent gate, read-only mode, allowlist-only shell execution (no `/bin/sh -c` unless `--allow-raw-shell`), subprocess env scrubbing, and SSRF-safe `fetch_url`.
-- **Built-in observability & ops:** local web dashboard with sidebar tabs and chip allowlist editor, daemon lifecycle commands (`start`/`stop`/`restart`/`status`/`logs`), JSONL tool-call telemetry summarizer, optional LSP diagnostics, read-only global skills directories, and graceful cancellation via `notifications/cancelled`.
+## Why swarm-gate
+
+Single-agent MCP bridges waste round-trips and stall whenever one account hits rate limits. **swarm-gate** pairs a low-round-trip, permissioned MCP tool surface with multi-account swarm coordination:
+
+- **27 token-efficient MCP tools** *(14 KiB schema budget)*: batched reads/searches (`read_slices`, `batch_search`, `quick_outline`), atomic multi-file edits (`apply_edits` with `dryRun`/`diff`/`verify`), parallel checks (`run_checks`), RTK-style output compaction (`compactCommandOutput`), `git_commit`, `git_worktree`, `gh_pr`, `patch_rollback`, `board`, and `worker_pool`.
+- **Two-tier NAT-style identity (`endpoint:agent`)**: multiplex multiple virtual agents (`fe-1`, `be-1`, `qa-1`, `rev-1`, `leader`) behind one public MCP link (`gem-1:fe-1`, `gem-2:be-1`) with scoped `mcpag_...` tokens, `readOnly`/`allowShell` enforcement, and `EndpointNAT` concurrency caps.
+- **Built-in atomic coordination (`board` + `worker_pool`)**: cross-process `flock` task queue stored outside the git tree, role inference, rooms/DMs, branch-conflict skipping, `reap` (`dry_run`), auto-archiving JSONL, least-used worker scheduling, and cooldown/pause tracking without requiring vendor quota APIs.
+- **Material 3 Expressive (M3E) Orchestra Dashboard**: interactive live Overview diagram (click any node for status & quick actions), auto-discovered agent nodes, real-event packet animation, Scoped Agent Links generator/revoker, and internal `CallInternal` polling that never pollutes Recent Tool Calls.
+- **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `mcpag_...` tokens, SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client["MCP Client (Gemini / Claude / etc.)"] -->|HTTPS| Tunnel["Cloudflare Tunnel / Tailscale Funnel / Local"]
-    Tunnel --> Server["internal/server (MCP JSON-RPC + OAuth Gate)"]
-    Server --> Security["internal/security (Auth, Jail, Allowlist, SSRF Fetch)"]
-    Server --> Tools["internal/tools (Files, Search, Edit, Git, Shell, LSP, Skills)"]
-    Server --> Dash["internal/dashboard (Local Web UI)"]
-    Server --> Tel["~/.config/mcp-gate/telemetry.jsonl"]
+    subgraph Clients["AI Accounts & Hosts"]
+        G1["Gemini Web Acc #1\n(leader, fe-1, be-1, qa-1)"]
+        G2["Gemini Web Acc #2\n(rev-1, ops-1)"]
+        IDEs["Local Hosts (stdio / cli)\nagy / omp / Claude / Cursor"]
+    end
+
+    G1 -->|"HTTPS + OAuth / mcpag_*"| Edge["Cloudflare Tunnel / Tailscale Funnel / Nginx"]
+    G2 -->|"HTTPS + OAuth / mcpag_*"| Edge
+    Edge --> Srv["internal/server\n(MCP JSON-RPC, Auth, OAuth, Admin API)"]
+    IDEs -->|"stdio --profile fast"| Reg["internal/tools (27 Tools)"]
+    Srv --> Sec["internal/security\n(Auth, Scoped Tokens, EndpointNAT, Jail, Allowlist, SSRF)"]
+    Srv --> Reg
+    Reg --> Board["board + worker_pool\n(flock, branch guard, patch_rollback, git_worktree)"]
+    Srv --> UI["internal/dashboard\n(M3E Overview Diagram, Orchestra, Security)"]
+    Srv --> Tel["~/.config/mcp-gate/telemetry.jsonl"]
 ```
+
+---
 
 ## Quick Start
 
 ### Build from source
 
-Requires Go `1.24+`.
+Requires Go `1.24+`. *(Go module and binary name remain `mcp-gate` for compatibility.)*
 
 ```bash
-git clone https://github.com/ngxccc/mcp-gate.git
-cd mcp-gate
-make build
-```
-
-Cross-platform static builds:
-
-```bash
-make build-static        # Static binary -> bin/mcp-gate
-make build-linux-amd64   # -> dist/mcp-gate-linux-amd64
-make build-windows-amd64 # -> dist/mcp-gate-windows-amd64.exe
+git clone https://github.com/Ming2k8-Coder/swarm-gate.git
+cd swarm-gate
+make build-static     # Static binary -> bin/mcp-gate (CGO_ENABLED=0)
+make install-hooks    # Enable CI-parity pre-commit hook (gofmt, secrets, vet, build, test -race)
 ```
 
 ### Run
 
 ```bash
-# Expose the current project directory with default dashboard + tunnel
+# Expose workspace with dashboard + Cloudflare Quick Tunnel
 ./bin/mcp-gate ./my-project
 
-# Local-only mode (no tunnel, no browser auto-open)
+# Local-only mode (no tunnel, no auto-open browser)
 ./bin/mcp-gate --no-tunnel --no-open -p 8080 ./my-project
 
-# Multi-workspace setup with allowlist-gated shell
+# Multi-workspace with allowlist-gated shell
 ./bin/mcp-gate --project api=./api --project web=./web --tunnel cloudflare --enable-shell
 
-# Strict read-only mode
-./bin/mcp-gate --read-only --tunnel none ./my-project
+# Fixed HTTPS URL via Cloudflare Named Tunnel or Tailscale Funnel
+./bin/mcp-gate start --cf-tunnel <name> --public-url https://mcp.example.com ./my-project
+./bin/mcp-gate start --tunnel funnel ./my-project
 
-# Rotate persisted master token (~/.config/mcp-gate/token)
-./bin/mcp-gate --rotate-token ./my-project
+# Local host modes (zero tunnel overhead)
+./bin/mcp-gate stdio --profile fast ./my-project
+./bin/mcp-gate snapshot --project ./my-project --format agy-hook
+./bin/mcp-gate init --host agy   # or --host omp
 ```
 
 ### Daemon Lifecycle & Telemetry
 
 ```bash
 mcp-gate start [options] [dir]   # Run detached (logs -> ~/.config/mcp-gate/mcp-gate.log)
-mcp-gate status                  # Show daemon status, PID, config, and workspaces
+mcp-gate status                  # PID, config, tunnel, workspaces
 mcp-gate logs -f -n 100          # Follow recent logs
-mcp-gate restart [options] [dir] # Restart daemon cleanly
-mcp-gate stop                    # Stop background process
-
-mcp-gate telemetry               # Summarize ~/.config/mcp-gate/telemetry.jsonl
-mcp-gate telemetry --all --json  # Full machine-readable telemetry summary
+mcp-gate restart [options] [dir] # Restart cleanly
+mcp-gate stop                    # Stop daemon
+mcp-gate telemetry [--all --json]# Summarize ~/.config/mcp-gate/telemetry.jsonl
 ```
 
-## CLI Options & Environment Variables
+---
 
-| Flag | Environment Variable | Description |
-| :--- | :--- | :--- |
-| `-p, --port <port>` | — | Local listen port on `127.0.0.1` (default: `9494`) |
-| `--project <spec>` | — | Register workspace (repeatable): `name=/path` or `/path` |
-| `--skills-dir <dir>` | — | Add global read-only skills directory (repeatable) |
-| `--tunnel <mode>` | `MCP_GATE_TUNNEL` | Tunnel mode: `cloudflare` \| `funnel` \| `none` |
-| `--no-tunnel` | — | Local only (shortcut for `--tunnel none`) |
-| `--public-url <url>` | `MCP_GATE_PUBLIC_URL` | Fixed HTTPS origin for named tunnels / reverse proxies |
-| `--cf-tunnel <name>` | `MCP_GATE_CF_TUNNEL` | Cloudflare Named Tunnel name/ID (requires `--public-url`) |
-| — | `MCP_GATE_FUNNEL_HOST` | Override Tailscale Funnel DNS hostname |
-| `--no-open` | — | Do not open the dashboard automatically |
-| `--telemetry-file <path>` | `MCP_GATE_TELEMETRY_FILE` | JSONL telemetry path (default: `~/.config/mcp-gate/telemetry.jsonl`) |
-| `--no-telemetry` | `MCP_GATE_NO_TELEMETRY=1` | Disable JSONL telemetry logging |
-| `-t, --token <token>` | `MCP_GATE_TOKEN` | Explicit master token (min 16 chars) |
-| `--rotate-token` | — | Generate and persist a new master token |
-| `--read-only` | `MCP_GATE_READ_ONLY=1` | Block all file writes and edits |
-| `--enable-shell` | `MCP_GATE_ENABLE_SHELL=1` | Enable shell tools in allowlist mode (no `/bin/sh -c`) |
-| `--allow-raw-shell` | `MCP_GATE_ALLOW_RAW_SHELL=1` | Allow arbitrary `/bin/sh -c` (requires `--enable-shell`) |
-| `--dangerously-skip-jail` | `MCP_GATE_SKIP_JAIL=1` | Disable project folder jail (full filesystem access) |
+## Core Tool Surface (27 Tools)
 
-## Tool Overview
+- **Files & Navigation:** `list_directory`, `get_file_info`, `read_file`, `read_slices`, `quick_outline`, `batch_search`.
+- **Editing & Refactoring:** `apply_edits`, `ast_edit` *(when `ast-grep` is installed)*, `move_file`, `delete_file`.
+- **Git & GitHub:** `git_status`, `git_diff`, `git_commit_context`, `git_commit`, `git_worktree`, `gh_pr` *(plus `gh_comments.go` formatter/parser with trust tiers)*.
+- **Swarm & Coordination:** `board` (`status`, `join`, `inbox`, `who`, `health`, `skills`, `archive`, `enqueue`, `next`, `done`, `fail`, `ping`, `say`, `reap`), `worker_pool` (`register`, `list`, `usage`, `pick`, `record`, `cooldown`, `pause`, `resume`, `remove`), `patch_rollback` (`snapshot`, `list`, `rollback`).
+- **Execution & Diagnostics:** `execute_command` *(RTK-style `compactCommandOutput`)*, `run_checks`, `manage_job`, `probe_tools`.
+- **Workspaces, Skills & Web:** `list_workspaces`, `set_project` *(requires jail disabled)*, `list_skills`, `read_skill`, `fetch_url`.
 
-`mcp-gate` exposes **22 tools** organized around low-round-trip workflows:
+---
 
-- **Files & Navigation:** `list_directory`, `get_file_info`, `read_file`, `read_slices` (batched outlines, symbol lookups, and line ranges with next-range hints), `quick_outline`, `batch_search`.
-- **Editing & Refactoring:** `apply_edits` (atomic multi-file create/overwrite/hunk edits with `dryRun`, `diff`, and `verify`), `ast_edit`, `move_file`, `delete_file`.
-- **Git:** `git_status`, `git_diff`, `git_commit_context`, `git_commit` (single Conventional Commit or dependency-ordered split plan via `commits[]`; never pushes).
-- **Execution & Diagnostics:** `execute_command`, `run_checks` (parallel non-interactive checks with compact head-tail failure folding), `manage_job` (background jobs), `probe_tools`.
-- **Multi-Agent Coordination:** built-in `board` tool (atomic task queue with cross-process `flock`, role inference, rooms/DMs, `who`, `health`, `skills`, `archive`, branch conflict detection, and `reap` dry-run), `worker_pool` (least-used scheduling + `cooldown`/`pause`), `patch_rollback` (git diff checkpoints & reverse-apply), `git_worktree`, NAT-style `EndpointNAT` (`endpoint:agent`) identity multiplexing, scoped agent link tokens (`mcpag_...`) with generate/copy/revoke endpoints (`/api/agent-links*`), the Orchestra live-flow dashboard (`CallInternal` polling), and Gemini Web helpers (`POST /api/gemini/send`, `DetectGeminiBlocker`, `GeminiAutoAllowJS`). See [`docs/swarm-architecture.md`](docs/swarm-architecture.md).
-- **Local Host Modes:** `stdio` (`--profile fast`), direct `cli` invocation, `snapshot` (250 ms fail-open project summary), and `init` with embedded `agy` / `omp` adapter templates.
-- **Workspaces, Skills & Web:** `list_workspaces`, `set_project` (requires jail disabled), `list_skills`, `read_skill`, `fetch_url` (SSRF-safe public `https://`, max 300 KB).
+## Direction & Roadmap (12 Milestones, 104 Issues)
 
-## Benchmarks
+Track everything on [`Ming2k8-Coder/swarm-gate/issues`](https://github.com/Ming2k8-Coder/swarm-gate/issues) and [`milestones`](https://github.com/Ming2k8-Coder/swarm-gate/milestones):
+
+| Milestone | Focus |
+| :--- | :--- |
+| **`v0.2`** | Scoped auth persistence, `readOnly`/`allowShell` UI, `EndpointNAT` wiring, **Nginx** reverse-proxy integration (`#1–#4`, `#19–#23`, `#95–#98`) |
+| **`v0.3`** | Orchestra `board` routing/dependencies/aging, `worker_pool status`, `gh_comments` wiring, `tunnel`/`dashboard` tests (`#5–#8`, `#24–#30`) |
+| **`v0.4`** | **Gemini Web** automation: `VxUbXb` real quota timestamps, `spawnGeminiAgent` API/UI, conversation registry, multi-acc cookie profiles (`#9–#12`, `#31–#35`) |
+| **`v0.5`** | Dashboard M3E split `<500L`, SSE real-time stream, `Ctrl+K` palette, task composer, chat timeline, inline SVG telemetry charts (`#13–#15`, `#36–#41`) |
+| **`v1.0`** | Split oversized Go files (`>500L`), `mcp-gate doctor`, shell completions, refreshed benchmarks, static release workflow (`#16–#18`, `#42–#46`) |
+| **`v1.1`** | Host adapters (Claude Code, Cursor, Windsurf, Codex, Cline/Roo), cached snapshots, `mcp-gate agent`/`board` CLIs (`#47–#54`) |
+| **`v1.2`** | Tunnel watchdog, graceful shutdown, `/healthz` & `/readyz`, `systemd --user`, log rotation, jail deny-globs, Go fuzz tests (`#55–#62`) |
+| **`v1.3`** | **Gemini API / AI Studio Bridge**: `generateContent`, Structured Outputs, Interactions + Deep Research, Caching, Batch, Embeddings, Files (`#63–#70`) |
+| **`v1.4`** | **Local `llama.cpp` Active Caller** (chores/routing when cloud hits limits) + **Multi-Account Orchestration** (circuit breaker, handoff, fallback chain) (`#71–#78`) |
+| **`v1.5`** | **TUI Controller** (Claude Code / `agy-cli` style, slash commands, live tool/diff/quota panels, SSE) (`#79–#82`) |
+| **`v1.6`** | **Optional Companion Modules**: Bubble Tea, Glamour, Fuzzy, Tree-sitter, `modernc.org/sqlite` FTS5, Rod CDP, Kooky, Prometheus, `go-gitdiff`, JSON Schema, Cobra, Doublestar (`#83–#94`) |
+| **`v1.7`** | **Kubernetes & Cloud-Native Scale**: distroless Dockerfile, Kustomize/Helm, PVC + `BoardStore` HA, NetworkPolicy/RBAC/PDB, ephemeral Job workers, ServiceMonitor/HPA (`#99–#104`) |
+
+---
+
+## Documentation
+
+- [`docs/swarm-architecture.md`](docs/swarm-architecture.md) — NAT identity, `board`, `worker_pool`, scoped links, Orchestra dashboard, Gemini Web helpers.
+- [`docs/research/gemini-web-re-notes.md`](docs/research/gemini-web-re-notes.md) — Verified Gemini Web RPC map (`VxUbXb`, `otAQ7b`, `MaZiqc`, `ESY5D`, `CNgdBe`, `L5adhe`) and DOM permission selectors.
+- [`docs/optional-deps.md`](docs/optional-deps.md) — Isolation policy keeping root `go.mod` at zero external dependencies.
+- [`docs/benchmarks/baseline.md`](docs/benchmarks/baseline.md) — Reproducible latency and byte-efficiency baselines.
+
+---
+
+## Development, Quality & CI
 
 ```bash
-make bench           # Run benchmarks with -benchmem
-make bench-baseline  # Regenerate docs/benchmarks/baseline.{md,json}
+make test           # go test -race -count=1 ./...
+make vet            # go vet ./...
+make lint           # gofmt -l + go vet + golangci-lint (if installed)
+make install-hooks  # Enforce CI checks on every local commit (.githooks/pre-commit)
+make bench          # Run benchmarks with -benchmem
 ```
 
-| Scenario | Calls | Logical Ops | Calls / 10 Ops | Resp Bytes | P50 (µs) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `S1_explore_naive` | 9 | 9 | 10.00 | 15,819 | 66 |
-| `S1_explore_batched` | 3 | 9 | 3.33 | 10,690 | 248 |
-| `S1_explore_symbol` | 2 | 9 | 2.22 | 2,755 | 444 |
-| `S2_refactor_naive` | 6 | 6 | 10.00 | 190 | 206 |
-| `S2_refactor_batched` | 1 | 6 | 1.67 | 1,134 | 511 |
-| `S4_checks_compact` | 1 | 2 | 5.00 | 43 | 214,084 |
-| `S4_checks_full` | 1 | 2 | 5.00 | 157 | 221,229 |
+GitHub Actions workflows are **manual-dispatch (`workflow_dispatch`)** to save minutes — local `.githooks/pre-commit` enforces CI parity on every commit:
+- **`.github/workflows/ci.yml`** — `Test & Vet`, optional `golangci-lint`, build, race tests, and non-blocking `Refactor Warnings` (`>500` lines).
+- **`.github/workflows/codeql.yml`** — Go CodeQL security analysis.
+- **`.github/workflows/pr-check.yml`** — PR template bot validating `## Summary`, `## Evidence`, and `## Checklist`.
+- Blank issues are disabled via `.github/ISSUE_TEMPLATE/config.yml`; structured Bug & Feature forms are enforced.
 
-Full report: [`docs/benchmarks/baseline.md`](docs/benchmarks/baseline.md).
+---
 
-## Security Model
+## Repository Layout
 
-- **Master token + OAuth consent gate** (`internal/security/auth.go`, `oauth.go`).
-- **Workspace jail** (`internal/security/jail.go`) confines file access to registered project roots unless `--dangerously-skip-jail` is explicitly passed.
-- **Allowlist shell gate** (`internal/security/shell.go`) restricts `execute_command` to configured executables without invoking a shell interpreter unless `--allow-raw-shell` is enabled; subprocess environments are scrubbed before execution.
-- **SSRF-safe fetch** (`internal/security/fetch.go`) permits only public `https://` targets and caps response size at 300 KB.
-- **No remote push:** `git_commit` creates local commits only and never runs `git push`.
-
-## Development & CI
-
-```bash
-make test   # go test -race -count=1 ./...
-make vet    # go vet ./...
-```
-
-GitHub Actions (`.github/workflows/ci.yml`) runs on every `push` and `pull_request` to `main`:
-- **`Test & Vet`:** `gofmt` check (warning), `go vet ./...`, `go build ./cmd/mcp-gate`, and `go test -race -count=1 ./...`.
-- **`Refactor Warnings`:** non-blocking warning annotations and a step summary table for non-test `.go` files exceeding 500 lines.
-
-Repository layout:
-
-- `cmd/mcp-gate/` — CLI, daemon lifecycle (Unix/Windows), and telemetry summary command.
-- `internal/server/` — MCP JSON-RPC HTTP server, cancellation, and dashboard integration.
-- `internal/tools/` — Batched file, search, outline, AST, edit, git, shell, LSP, and skills tools.
-- `internal/security/` — Auth, OAuth consent flow, folder jail, shell allowlist, SSRF fetch.
-- `internal/dashboard/` — Embedded web dashboard (`index.html`, `style.css`, `app.js`, icons).
-- `internal/config/` — Persisted config, allowlist, workspace, and token management.
-- `internal/tunnel/` — Cloudflare Tunnel and Tailscale Funnel integration.
-- `internal/bench/` — Reproducible benchmark harness and baseline report generator.
+- `cmd/mcp-gate/` — CLI, daemon lifecycle (Unix/Windows), `stdio`, `snapshot`, `init`, `telemetry`.
+- `internal/server/` — HTTP/SSE/MCP JSON-RPC server, `auth_middleware.go`, `agent_links_api.go`, `swarm_api.go`, `gemini_api.go`.
+- `internal/tools/` — 27 MCP tools (`board`, `workers`, `sandbox_patch`, `worktree`, `gh_pr`, `gh_comments`, `gemini_*`, `compact_output`, files/search/edit/git/shell/LSP/skills).
+- `internal/security/` — Master & scoped `mcpag_*` tokens, `EndpointNAT`, OAuth store, jail, shell allowlist, SSRF fetch.
+- `internal/dashboard/` — Embedded M3E web UI (`index.html`, `style.css`, `app.js`, `app_overview.js`, `app_swarm.js`).
+- `internal/config/`, `internal/tunnel/`, `internal/adapters/`, `internal/snapshot/`, `internal/bench/`.
 
 ## License
 
