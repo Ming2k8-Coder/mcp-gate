@@ -78,6 +78,9 @@ Observed on collapsible thinking/status blocks (`Leader`, `/app/9ca34848a82a95da
 
 - Collapsible header rendered as a `<button>` ending with `keyboard_arrow_down` wrapped in nested `<div>` containers (e.g. `"Xác nhận cổng MCP hiện chưa kết nối được. keyboard_arrow_down"`).
 - During initial load before full thread hydration, only 14 shell custom tags are present (including `<chat-loading-animation>`), so DOM probes should wait for `model-response` / `message-content` or inspect collapsible `<button>` headers directly.
+- Thinking steps share the exact selector `button[aria-expanded]` with `keyboard_arrow_down` / `keyboard_arrow_up` text (outside the sidebar).
+- Live streaming state is indicated by an active `BUTTON` with text `stop`.
+- Clicking **`"Luôn cho phép"`** resumed streaming immediately (`hasStop: true`) **without firing a new distinct `batchexecute` RPC** in `performance.getEntriesByType('resource')` (only routine `ESY5D` / `MaZiqc` keep-alive polls appeared).
 
 ## Next Integration Targets in `mcp-gate`
 
