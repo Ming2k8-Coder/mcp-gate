@@ -28,7 +28,14 @@ Hạn mức hằng tuần
 	}
 
 	qEn, ok := parseGeminiUsageText("Current usage: 42% used. Weekly limit: 12% used.")
-	if !ok || qEn.CurrentPercent != 42 || qEn.WeeklyPercent != 12 || qEn.Exhausted {
+	if !ok || qEn.CurrentPercent != 42 || qEn.CurrentRemaining != 58 || qEn.WeeklyPercent != 12 || qEn.WeeklyRemaining != 88 || qEn.Exhausted {
 		t.Fatalf("unexpected EN parse: %+v ok=%v", qEn, ok)
+	}
+
+	if ts, exhausted := parseVxUbXbRefill(`[["wrb.fr","VxUbXb","[[[8,null,\"msg\",null,[1798514904,488719000]]]]"]]`); !exhausted || ts != 1798514904 {
+		t.Fatalf("expected (1798514904, true), got (%d, %v)", ts, exhausted)
+	}
+	if _, exhausted := parseVxUbXbRefill(`[["wrb.fr","VxUbXb","[[]]"]]`); exhausted {
+		t.Fatal("expected exhausted=false for empty VxUbXb buckets")
 	}
 }

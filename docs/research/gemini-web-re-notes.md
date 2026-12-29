@@ -33,10 +33,12 @@ Read-only findings verified live via Firefox DevTools MCP on `https://gemini.goo
 ### Observed `VxUbXb` Shape
 
 - Top-level array length: `9`.
-- `vx[0]`: array of 5 quota bucket entries: `[bucketId, null, templateMsg, null, [unixSeconds, nanos]]`.
+- When **healthy / ready** (below quota limit), `vx[0]` is empty (`buckets = 0`).
+- When **exhausted** (`100%`), `vx[0]` contains 5 quota bucket entries: `[bucketId, null, templateMsg, null, [unixSeconds, nanos]]`.
   - Observed `templateMsg`: `"Hạn mức sẽ được đặt lại vào{REFILL_TIME}"`.
 - `vx[2]`: extended per-feature quota array containing `[featureId, [unixSeconds, nanos], status, templateMsg, flagList, messages?]`.
   - Feature `3` included the Deep Research exhaustion notice and exact reset time matching the `/usage` UI.
+- Exact rolling/weekly **percentages** (`3%` used / `97%` remaining, `21%` weekly) are rendered via `GEMINI_WEB_GRAPHQL/executeQuery` on `/usage` and parsed by `parseGeminiUsageText` (`internal/tools/gemini_usage.go`).
 
 ### Observed Model Catalog (`otAQ7b`)
 

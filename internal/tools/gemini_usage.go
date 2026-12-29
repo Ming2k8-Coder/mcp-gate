@@ -8,11 +8,13 @@ import (
 
 // GeminiQuota holds parsed quota values from https://gemini.google.com/usage.
 type GeminiQuota struct {
-	CurrentPercent int    `json:"currentPercent"`
-	WeeklyPercent  int    `json:"weeklyPercent"`
-	CurrentReset   string `json:"currentReset,omitempty"`
-	WeeklyReset    string `json:"weeklyReset,omitempty"`
-	Exhausted      bool   `json:"exhausted"`
+	CurrentPercent   int    `json:"currentPercent"`
+	CurrentRemaining int    `json:"currentRemaining"`
+	WeeklyPercent    int    `json:"weeklyPercent"`
+	WeeklyRemaining  int    `json:"weeklyRemaining"`
+	CurrentReset     string `json:"currentReset,omitempty"`
+	WeeklyReset      string `json:"weeklyReset,omitempty"`
+	Exhausted        bool   `json:"exhausted"`
 }
 
 var (
@@ -39,10 +41,16 @@ func parseGeminiUsageText(text string) (GeminiQuota, bool) {
 
 	if v, err := strconv.Atoi(pctMatches[0][1]); err == nil {
 		q.CurrentPercent = v
+		if r := 100 - v; r >= 0 {
+			q.CurrentRemaining = r
+		}
 	}
 	if len(pctMatches) >= 2 {
 		if v, err := strconv.Atoi(pctMatches[1][1]); err == nil {
 			q.WeeklyPercent = v
+			if r := 100 - v; r >= 0 {
+				q.WeeklyRemaining = r
+			}
 		}
 	}
 
@@ -57,4 +65,21 @@ func parseGeminiUsageText(text string) (GeminiQuota, bool) {
 	low := strings.ToLower(text)
 	q.Exhausted = q.CurrentPercent >= 100 || strings.Contains(low, "đạt đến hạn mức sử dụng") || strings.Contains(low, "reached your usage limit")
 	return q, true
+}
+
+var vxRefillTsRe = regexp.MustCompile(`\[(1\d{9}),\s*\d+\]`)
+
+// parseVxUbXbRefill inspects a raw batchexecute VxUbXb response.
+// Returns (refillUnix, true) when an active exhaustion/cooldown bucket is present,
+// or (0, false) when the account is healthy/ready (buckets = 0).
+func parseVxUbXbRefill(body string) (int64, bool) {
+	if !strings.Contains(body, "VxUbXb") {
+		return 0, false
+	}
+	if m := vxRefillTsRe.FindStringSubmatch(body); len(m) == 2 {
+		if ts, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			return ts, true
+		}
+	}
+	return 0, false
 }
