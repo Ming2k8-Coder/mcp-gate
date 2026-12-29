@@ -59,9 +59,9 @@ Implemented in `internal/server/agent_links_api.go` and `internal/server/server.
 
 ## 8. Gemini Web Quota Notes (`/usage`)
 
-Verified via Firefox DevTools MCP on `https://gemini.google.com/usage`:
+Verified via Firefox DevTools MCP on `https://gemini.google.com/usage` (full findings in [`docs/research/gemini-web-re-notes.md`](research/gemini-web-re-notes.md)):
 
 - Gemini Web renders both the **5-hour rolling limit** (`Mức sử dụng hiện tại`) and the **7-day weekly limit** (`Hạn mức hằng tuần`) along with reset times.
-- Loading `/usage` calls `/_/BardChatUi/data/batchexecute?rpcids=MaZiqc` (alongside `ESY5D`).
-- Standalone CLI tools using only `__Secure-1PSID` + `__Secure-1PSIDTS` hit `HTTP 401`; reading from a full authenticated browser session works cleanly.
+- **`VxUbXb`** is the live quota & refill-timestamp RPC (`[unixSeconds, nanos]` per bucket); **`MaZiqc`** is the unpinned chat-list RPC (alongside `otAQ7b` model catalog, `ESY5D` feature flags, and `CNgdBe` custom Gems).
+- Standalone CLI tools using only `__Secure-1PSID` + `__Secure-1PSIDTS` hit `HTTP 401`; scoping cookies to `.google.com` / `gemini.google.com` with `SNlM0e` (`at`) and `X-Same-Domain: 1` returns `HTTP 200`.
 - `internal/tools/gemini_usage.go` provides a pure-Go, zero-dependency `parseGeminiUsageText` helper to parse rendered `/usage` text (Vietnamese & English) into structured `GeminiQuota` values, which can be fed into `worker_pool` (`cooldown` / `resume` / `usage`).

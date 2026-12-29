@@ -1,0 +1,78 @@
+# Gemini Web Reverse-Engineering Notes
+
+Read-only findings verified live via Firefox DevTools MCP on `https://gemini.google.com` (`2026-12-29`). Contains **zero** cookies, tokens, account IDs, or personal data.
+
+## Environment Snapshot
+
+- Build label (`WIZ_global_data.cfb2h` / `bl`): `boq_gemini-web-uiserver_20261218.13_p0`
+- `WIZ_global_data` keys present: `147` (`SNlM0e` = XSRF `at` token, `cfb2h` = `bl`, `FdrFJe` = `f.sid`)
+- Document locale: `vi`
+
+## Authentication Requirements for `batchexecute`
+
+- Calling `POST /_/BardChatUi/data/batchexecute?rpcids=<id>` with only `__Secure-1PSID` + `__Secure-1PSIDTS` returns **`HTTP 401`**.
+- Filtering cookies strictly to `domain IN ('.google.com', 'google.com', 'gemini.google.com')` (deduplicating with `gemini.google.com` preferred), fetching `SNlM0e` (`at`), and sending **`X-Same-Domain: 1`** returns **`HTTP 200`**.
+- Required headers:
+  - `Cookie`: scoped `.google.com` / `gemini.google.com` cookies only
+  - `Origin`: `https://gemini.google.com`
+  - `Referer`: `https://gemini.google.com/usage` (or `/app`)
+  - `Content-Type`: `application/x-www-form-urlencoded;charset=UTF-8`
+  - `X-Same-Domain`: `1`
+
+## Verified `batchexecute` RPC Map
+
+| RPC ID | Status | Size | Purpose |
+| :--- | :---: | ---: | :--- |
+| **`VxUbXb`** | `200` | ~3.9 KB | **Quota & refill timestamps.** Returns exact Unix timestamps (`[seconds, nanos]`) per bucket (e.g. Pro, Deep Research) plus exhaustion banners (`"Bạn đã đạt đến hạn mức sử dụng hiện tại"`). |
+| **`otAQ7b`** | `200` | ~14.8 KB | **Model catalog.** Returns model hex IDs, display names, descriptions, capability flags, and enabled boolean. |
+| **`MaZiqc`** | `200` | ~10.3 KB | **Chat list** (`f.req=[[["MaZiqc","[30,null,[0,null,1]]",null,"generic"]]]`). Returns unpinned conversations only; `[1,null,1]` returns empty. |
+| **`ESY5D`** | `200` | ~5.1 KB | **Feature flags & extensions** (`CANVAS`, `EXTENSIONS`, `GEMPIX`, `IMAGEN_4`, `IMAGE_GENERATION`, `MEMORY`, `THINKING_GA`, `THINKING_LEVEL_{STANDARD,MEDIUM,EXTENDED}`). |
+| **`CNgdBe`** | `200` | ~2.2 KB | **Custom Gems / Apps** (`Unlimited GAI`, `Storybook`, `Productivity planner`). |
+| **`L5adhe`** | `200` | ~111 B | Returns `[2]` (compact status/tier enum). |
+
+### Observed `VxUbXb` Shape
+
+- Top-level array length: `9`.
+- `vx[0]`: array of 5 quota bucket entries: `[bucketId, null, templateMsg, null, [unixSeconds, nanos]]`.
+  - Observed `templateMsg`: `"Hạn mức sẽ được đặt lại vào{REFILL_TIME}"`.
+- `vx[2]`: extended per-feature quota array containing `[featureId, [unixSeconds, nanos], status, templateMsg, flagList, messages?]`.
+  - Feature `3` included the Deep Research exhaustion notice and exact reset time matching the `/usage` UI.
+
+### Observed Model Catalog (`otAQ7b`)
+
+- `8c46e95b1a07cecc` — **Tự động** (*Thích ứng với nhu cầu của bạn*)
+- `56fdd199312815e2` — **Helium**
+- `e6fa609c3fa255c0` — **Neon**
+
+## Additional Endpoints Observed on `/usage`
+
+- GraphQL query: `gemini.google.com/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery`
+- GraphQL stream: `geminiweb-pa.clients6.google.com/v1/executeGraphqlStream`
+- Realtime push channel: `signaler-pa.clients6.google.com/punctual/multi-watch/channel`
+- Custom MCP OAuth linking: `accountlinking-pa.clients6.google.com/$rpc/google.internal.identity.accountlinking.v1.AccountLinkingService/FinishOAuth`
+  - Redirect query params observed: `custom_mcp_action=auth_complete`, `gal_service_id=user_bound_custom-mcp-...`, `canonical_resource_uri=<mcp-url>`
+
+## Native Routes Useful for Swarm Orchestration
+
+- `/app` — chat workspace & pinned agent threads (URL format identical to normal chats; distinguished in sidebar by `push_pin` icon + naming convention `Leader`, `be-1`, `fe-1`, `qa-1`)
+- `/usage` — 5-hour rolling & 7-day weekly quota view
+- `/scheduled` — native scheduled tasks
+- `/notebooks/view` & `/notebook/<uuid>` — shared context notebooks
+- `/library` — media/artifact library
+- `/customize/connectors` — custom MCP connector settings
+
+## Tool Permission Prompt DOM Selectors
+
+Observed on an active MCP tool call prompt:
+
+- Blocker header: `DIV` matching `/cho phép gemini sử dụng\s+([^?\n]+)/i` or `/allow gemini to use\s+([^?\n]+)/i`
+- Action buttons (`BUTTON`):
+  - `"Không cho phép"`
+  - `"Cho phép một lần"`
+  - `"Luôn cho phép"` / `"Always allow"`
+- Note: Clicking the `"Luôn cho phép"` button triggers an internal RPC approval callback and is **not** equivalent to sending plain text via `StreamGenerate`.
+
+## Next Integration Targets in `mcp-gate`
+
+- Switch `internal/tools/gemini_usage_fetch.go` from `MaZiqc` to **`VxUbXb`** to read exact `refillTs` timestamps (issue `#9`).
+- Expose model IDs from `otAQ7b` in `spawnGeminiAgent` (issue `#10`).
