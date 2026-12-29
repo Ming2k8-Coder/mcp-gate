@@ -63,7 +63,7 @@ Read-only findings verified live via Firefox DevTools MCP on `https://gemini.goo
 - `/library` — media/artifact library
 - `/customize/connectors` — custom MCP connector settings
 
-## Tool Permission Prompt DOM Selectors
+## Tool Permission Prompt & Thinking Block DOM Selectors
 
 Observed on an active MCP tool call prompt:
 
@@ -73,6 +73,11 @@ Observed on an active MCP tool call prompt:
   - `"Cho phép một lần"`
   - `"Luôn cho phép"` / `"Always allow"`
 - Note: Clicking the `"Luôn cho phép"` button triggers an internal RPC approval callback and is **not** equivalent to sending plain text via `StreamGenerate`.
+
+Observed on collapsible thinking/status blocks (`Leader`, `/app/9ca34848a82a95da`):
+
+- Collapsible header rendered as a `<button>` ending with `keyboard_arrow_down` wrapped in nested `<div>` containers (e.g. `"Xác nhận cổng MCP hiện chưa kết nối được. keyboard_arrow_down"`).
+- During initial load before full thread hydration, only 14 shell custom tags are present (including `<chat-loading-animation>`), so DOM probes should wait for `model-response` / `message-content` or inspect collapsible `<button>` headers directly.
 
 ## Next Integration Targets in `mcp-gate`
 
