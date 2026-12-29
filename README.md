@@ -16,7 +16,8 @@ Single-agent MCP bridges waste round-trips and stall whenever one account hits r
 - **Two-tier NAT-style identity (`endpoint:agent`)**: multiplex multiple virtual agents (`fe-1`, `be-1`, `qa-1`, `rev-1`, `leader`) behind one public MCP link (`gem-1:fe-1`, `gem-2:be-1`) with scoped `mcpag_...` tokens, `readOnly`/`allowShell` enforcement, and `EndpointNAT` concurrency caps.
 - **Built-in atomic coordination (`board` + `worker_pool`)**: cross-process `flock` task queue stored outside the git tree, role inference, rooms/DMs, branch-conflict skipping, `reap` (`dry_run`), auto-archiving JSONL, least-used worker scheduling, and cooldown/pause tracking without requiring vendor quota APIs.
 - **Material 3 Expressive (M3E) Orchestra Dashboard**: interactive live Overview diagram (click any node for status & quick actions), auto-discovered agent nodes, real-event packet animation, Scoped Agent Links generator/revoker, and internal `CallInternal` polling that never pollutes Recent Tool Calls.
-- **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `mcpag_...` tokens, SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
+- **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `mcpag_...` tokens, `ProxyPool` rotation/cooldown (`MCP_GATE_PROXIES`), SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
+- **Pure Go policy**: no external browser automation (Rod/CDP/Playwright) to act on Gemini Web — keep interactions pure Go HTTP/RPC.
 
 ---
 
@@ -102,24 +103,25 @@ mcp-gate telemetry [--all --json]# Summarize ~/.config/mcp-gate/telemetry.jsonl
 
 ---
 
-## Direction & Roadmap (12 Milestones, 104 Issues)
+## Direction & Roadmap (13 Milestones, 260 Open Issues)
 
-Track everything on [`Ming2k8-Coder/swarm-gate/issues`](https://github.com/Ming2k8-Coder/swarm-gate/issues) and [`milestones`](https://github.com/Ming2k8-Coder/swarm-gate/milestones):
+Track everything on [`Ming2k8-Coder/swarm-gate/issues`](https://github.com/Ming2k8-Coder/swarm-gate/issues) and [`milestones`](https://github.com/Ming2k8-Coder/swarm-gate/milestones) *(20 open issues per milestone)*:
 
 | Milestone | Focus |
 | :--- | :--- |
-| **`v0.2`** | Scoped auth persistence, `readOnly`/`allowShell` UI, `EndpointNAT` wiring, **Nginx** reverse-proxy integration (`#1–#4`, `#19–#23`, `#95–#98`) |
-| **`v0.3`** | Orchestra `board` routing/dependencies/aging, `worker_pool status`, `gh_comments` wiring, `tunnel`/`dashboard` tests (`#5–#8`, `#24–#30`) |
-| **`v0.4`** | **Gemini Web** automation: `VxUbXb` real quota timestamps, `spawnGeminiAgent` API/UI, conversation registry, multi-acc cookie profiles (`#9–#12`, `#31–#35`) |
-| **`v0.5`** | Dashboard M3E split `<500L`, SSE real-time stream, `Ctrl+K` palette, task composer, chat timeline, inline SVG telemetry charts (`#13–#15`, `#36–#41`) |
-| **`v1.0`** | Split oversized Go files (`>500L`), `mcp-gate doctor`, shell completions, refreshed benchmarks, static release workflow (`#16–#18`, `#42–#46`) |
-| **`v1.1`** | Host adapters (Claude Code, Cursor, Windsurf, Codex, Cline/Roo), cached snapshots, `mcp-gate agent`/`board` CLIs (`#47–#54`) |
-| **`v1.2`** | Tunnel watchdog, graceful shutdown, `/healthz` & `/readyz`, `systemd --user`, log rotation, jail deny-globs, Go fuzz tests (`#55–#62`) |
-| **`v1.3`** | **Gemini API / AI Studio Bridge**: `generateContent`, Structured Outputs, Interactions + Deep Research, Caching, Batch, Embeddings, Files (`#63–#70`) |
-| **`v1.4`** | **Local `llama.cpp` Active Caller** (chores/routing when cloud hits limits) + **Multi-Account Orchestration** (circuit breaker, handoff, fallback chain) (`#71–#78`) |
-| **`v1.5`** | **TUI Controller** (Claude Code / `agy-cli` style, slash commands, live tool/diff/quota panels, SSE) (`#79–#82`) |
-| **`v1.6`** | **Optional Companion Modules**: Bubble Tea, Glamour, Fuzzy, Tree-sitter, `modernc.org/sqlite` FTS5, Rod CDP, Kooky, Prometheus, `go-gitdiff`, JSON Schema, Cobra, Doublestar (`#83–#94`) |
-| **`v1.7`** | **Kubernetes & Cloud-Native Scale**: distroless Dockerfile, Kustomize/Helm, PVC + `BoardStore` HA, NetworkPolicy/RBAC/PDB, ephemeral Job workers, ServiceMonitor/HPA (`#99–#104`) |
+| **`v0.2`** | Scoped auth persistence, `readOnly`/`allowShell` UI, `EndpointNAT`, **Nginx** integration, durable approval gate |
+| **`v0.3`** | Orchestra `board` routing/DAG/DLQ/budgets, `worker_pool status`, `gh_comments` wiring, `tunnel`/`dashboard` tests |
+| **`v0.4`** | **Gemini Web** pure-Go RPC automation: `VxUbXb` quota, `otAQ7b` models, `ESY5D`, `CNgdBe`, `L5adhe`, `StreamGenerate`, checkpoint/resume |
+| **`v0.5`** | Dashboard M3E split `<500L`, SSE stream, Task DAG + Approval Inbox, `Ctrl+K`, task composer, SVG telemetry charts |
+| **`v1.0`** | Split oversized Go files (`>500L`), `mcp-gate doctor`, shell completions, refreshed benchmarks, static release workflow |
+| **`v1.1`** | Host adapters (Claude, Cursor, Windsurf, Codex, Cline/Roo, Continue, Zed, Goose, OpenHands), cached snapshots, `agent`/`board` CLIs |
+| **`v1.2`** | Tunnel watchdog, graceful shutdown, `/healthz` & `/readyz`, `systemd --user`, log rotation, jail deny-globs, Go fuzz tests |
+| **`v1.3`** | **Gemini API / AI Studio Bridge**: `generateContent`, Structured Outputs, Interactions + Deep Research, Caching, Batch, Embeddings, Files |
+| **`v1.4`** | **Local `llama.cpp` Active Caller** (router mode, `/slots`, `/metrics`, chores) + **Multi-Account Orchestration** (circuit breaker, handoff, fallback) |
+| **`v1.5`** | **TUI Controller** (Claude Code / `agy-cli` style, multi-pane, slash commands, live tool/diff/quota panels, SSE) |
+| **`v1.6`** | **Optional Companion Modules**: Bubble Tea, Glamour, Fuzzy, Tree-sitter, `modernc.org/sqlite` FTS5, Kooky, Prometheus, `go-gitdiff`, JSON Schema, Cobra |
+| **`v1.7`** | **Kubernetes & Cloud-Native Scale**: distroless Dockerfile, Kustomize/Helm, PVC + HA `BoardStore`, `--leader-elect`, KEDA, NetworkPolicy, ServiceMonitor |
+| **`v1.8`** | **Agent Harness Architecture & Verification**: hooks (`allow\|deny\|transform`), admission gate, loop guard, Initializer→Executor, Evaluator, ATIF replay, Landlock |
 
 ---
 
