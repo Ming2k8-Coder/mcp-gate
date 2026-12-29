@@ -11,7 +11,7 @@ func TestAgentTokenLifecycleAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentToken failed: %v", err)
 	}
-	if !strings.HasPrefix(raw, "mcpag_") {
+	if !strings.HasPrefix(raw, "swmag_") {
 		t.Fatalf("unexpected token prefix: %q", raw)
 	}
 	if entry.TokenHash == raw {
@@ -32,7 +32,7 @@ func TestAgentTokenLifecycleAndVerify(t *testing.T) {
 	if !ok || gotRO.ID != "rev-1" || !gotRO.ReadOnly {
 		t.Fatalf("unexpected verify result for rev-1: ok=%v got=%+v", ok, gotRO)
 	}
-	if _, ok := VerifyAgentToken(entries, "mcpag_wrong"); ok {
+	if _, ok := VerifyAgentToken(entries, "swmag_wrong"); ok {
 		t.Fatalf("expected wrong token to fail")
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 func TestScopedAgentTokenEnforcesReadOnlyAndAllowShell(t *testing.T) {

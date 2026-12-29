@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mcp-gate/internal/snapshot"
 	"strconv"
 	"strings"
+	"swarm-gate/internal/snapshot"
 	"time"
 )
 
 func printSnapshotUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage: mcp-gate snapshot [options] [project-dir]
+	fmt.Fprint(w, `Usage: swarm-gate snapshot [options] [project-dir]
 
 Emit a fast, compact project snapshot (stack, git state, top dirs, key scripts)
 for agent session startup. In --format agy-hook mode, failures/timeouts fail

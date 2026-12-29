@@ -1,8 +1,8 @@
 // --- Swarm Tab (Worker Pool + Board Queue + Filters + Add Task + Toasts/Notifications) ---
 (function initSwarmTab() {
-  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminMeta = document.querySelector('meta[name="swarm-gate-admin"]');
   const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
-  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+  const headers = { 'Content-Type': 'application/json', 'X-Swarm-Gate-Admin': adminToken };
   const NOTIFY_STORAGE_KEY = 'mcp-gate:desktop-notify';
   const NOTIFY_TAGS = new Set(['done', 'fail', 'failed', 'wait', 'reap']);
 
@@ -202,7 +202,7 @@
   async function loadSwarm() {
     if (!document.getElementById('tab-swarm')) return;
     try {
-      const res = await fetch('/api/swarm', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      const res = await fetch('/api/swarm', { headers: { 'X-Swarm-Gate-Admin': adminToken } });
       if (!res.ok) return;
       const data = await res.json();
       const board = data.board || {};

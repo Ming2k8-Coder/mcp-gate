@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 func (s *Server) hostAllowed(host string, port int, publicURL string) bool {
@@ -44,7 +44,7 @@ func (s *Server) authorized(r *http.Request, pathToken string) bool {
 	auth := r.Header.Get("Authorization")
 	if strings.HasPrefix(auth, "Bearer ") {
 		given = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-	} else if h := r.Header.Get("X-MCP-Gate-Token"); h != "" {
+	} else if h := r.Header.Get("X-Swarm-Gate-Token"); h != "" {
 		given = strings.TrimSpace(h)
 	} else if q := r.URL.Query().Get("token"); q != "" {
 		given = q
@@ -320,10 +320,10 @@ func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, err
 <body>
 <form method="POST" action="/oauth/authorize" class="card">
   <h2>Authorize AI Client</h2>
-  <p>Client <strong>%s</strong> requests access to your local mcp-gate workspace.<br>Redirect URI: <code>%s</code></p>
+  <p>Client <strong>%s</strong> requests access to your local swarm-gate workspace.<br>Redirect URI: <code>%s</code></p>
   %s
   <input type="hidden" name="request_id" value="%s">
-  <label for="master_token">Enter your mcp-gate Master Token (from <code>~/.config/mcp-gate/token</code> or dashboard):</label>
+  <label for="master_token">Enter your swarm-gate Master Token (from <code>~/.config/swarm-gate/token</code> or dashboard):</label>
   <input id="master_token" type="password" name="master_token" placeholder="Master token" autocomplete="off">
   <div class="actions">
     <button type="submit" name="action" value="approve" class="primary">Approve Access</button>

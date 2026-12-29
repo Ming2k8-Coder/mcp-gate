@@ -32,7 +32,7 @@ type TelemetryLogConfig struct {
 }
 
 // DefaultTelemetryPath returns the Linux XDG default telemetry log path:
-// $XDG_CONFIG_HOME/mcp-gate/telemetry.jsonl or ~/.config/mcp-gate/telemetry.jsonl.
+// $XDG_CONFIG_HOME/mcp-gate/telemetry.jsonl or ~/.config/swarm-gate/telemetry.jsonl.
 func DefaultTelemetryPath() (string, error) {
 	return DefaultTelemetryPathWithEnv(os.Getenv)
 }
@@ -41,14 +41,14 @@ func DefaultTelemetryPath() (string, error) {
 func DefaultTelemetryPathWithEnv(getenv func(string) string) (string, error) {
 	if getenv != nil {
 		if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
-			return filepath.Join(xdg, "mcp-gate", "telemetry.jsonl"), nil
+			return filepath.Join(xdg, "swarm-gate", "telemetry.jsonl"), nil
 		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve home dir for telemetry path: %w", err)
 	}
-	return filepath.Join(home, ".config", "mcp-gate", "telemetry.jsonl"), nil
+	return filepath.Join(home, ".config", "swarm-gate", "telemetry.jsonl"), nil
 }
 
 // TelemetryLogger writes CallRecord events asynchronously to a size-rotated JSONL file.

@@ -11,7 +11,7 @@ import (
 func TestRenderAgyTemplatesValidJSON(t *testing.T) {
 	files, err := Render(TargetAgy, Options{
 		Profile: "fast",
-		Binary:  `/usr/local/bin/mcp-gate`,
+		Binary:  `/usr/local/bin/swarm-gate`,
 		Version: "0.2.0",
 	})
 	if err != nil {
@@ -42,7 +42,7 @@ func TestRenderAgyTemplatesValidJSON(t *testing.T) {
 	if !strings.Contains(byPath["hooks.json"], `snapshot --format agy-hook`) {
 		t.Errorf("expected snapshot hook in hooks.json:\n%s", byPath["hooks.json"])
 	}
-	if !strings.Contains(byPath["rules/AGENTS.md"], `mcp-gate cli`) {
+	if !strings.Contains(byPath["rules/AGENTS.md"], `swarm-gate cli`) {
 		t.Errorf("expected direct cli instructions in rules/AGENTS.md:\n%s", byPath["rules/AGENTS.md"])
 	}
 }

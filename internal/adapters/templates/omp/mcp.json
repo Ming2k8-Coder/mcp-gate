@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "mcp-gate": {
+    "swarm-gate": {
       "command": "{{BINARY_JSON}}",
       "args": ["stdio", "--profile", "{{PROFILE}}", "--raw-shell", "--allow-any-cwd"]
     }

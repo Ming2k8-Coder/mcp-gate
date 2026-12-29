@@ -11,7 +11,7 @@ import (
 )
 
 func TestWorkerPoolLifecycle(t *testing.T) {
-	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
 	reg, _, _ := newTestRegistry(t)
 	call := func(payload map[string]any) string {
 		t.Helper()
@@ -49,7 +49,7 @@ func TestWorkerPoolLifecycle(t *testing.T) {
 }
 
 func TestPatchRollbackSnapshotAndApply(t *testing.T) {
-	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
 	reg, _, wsPath := newTestRegistry(t)
 
 	run := func(name string, args ...string) {

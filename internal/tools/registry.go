@@ -6,16 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"swarm-gate/internal/config"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 type (
@@ -460,7 +460,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	}
 	snap := r.cfg.Snapshot()
 	if name == "set_project" && !snap.SkipJail {
-		err := errors.New("set_project is disabled while folder jail is on; switch projects in the mcp-gate dashboard")
+		err := errors.New("set_project is disabled while folder jail is on; switch projects in the swarm-gate dashboard")
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
 	}
@@ -482,7 +482,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		return "", err
 	}
 	if tool.Shell && !snap.ShellEnabled {
-		err := errors.New("shell is disabled (default). Ask the user to turn on Enable Shell in the mcp-gate dashboard")
+		err := errors.New("shell is disabled (default). Ask the user to turn on Enable Shell in the swarm-gate dashboard")
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
 	}

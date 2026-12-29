@@ -19,7 +19,7 @@ func setDetachedProcAttr(cmd *exec.Cmd) {
 func isMCPGateProcess(pid int) bool {
 	if runtime.GOOS == "linux" {
 		cmd, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-		return err == nil && strings.Contains(string(cmd), "mcp-gate")
+		return err == nil && strings.Contains(string(cmd), "swarm-gate")
 	}
 	return processAlive(pid)
 }

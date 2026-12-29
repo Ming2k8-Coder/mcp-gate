@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mcp-gate/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"swarm-gate/internal/config"
 	"sync"
 	"time"
 )

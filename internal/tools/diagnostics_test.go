@@ -118,7 +118,7 @@ func TestLSPClientLifecycleAndIdleAutoShutdown(t *testing.T) {
 	cfg.SetLSPEnabled(true)
 
 	// Point LSPManager at our pure-Go mock LSP subprocess (TestHelperMockLSPServer).
-	t.Setenv("MCP_GATE_MOCK_LSP", "1")
+	t.Setenv("SWARM_GATE_MOCK_LSP", "1")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -205,9 +205,9 @@ func TestLSPRealGoplsIfInstalled(t *testing.T) {
 }
 
 // TestHelperMockLSPServer acts as a minimal JSON-RPC 2.0 stdio LSP server when
-// invoked as a subprocess with MCP_GATE_MOCK_LSP=1.
+// invoked as a subprocess with SWARM_GATE_MOCK_LSP=1.
 func TestHelperMockLSPServer(t *testing.T) {
-	if os.Getenv("MCP_GATE_MOCK_LSP") != "1" {
+	if os.Getenv("SWARM_GATE_MOCK_LSP") != "1" {
 		return
 	}
 	br := bufio.NewReader(os.Stdin)

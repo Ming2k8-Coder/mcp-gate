@@ -3,12 +3,12 @@ package tools
 import (
 	"context"
 	"fmt"
-	"mcp-gate/internal/security"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"swarm-gate/internal/security"
 )
 
 var noiseFileNames = map[string]bool{

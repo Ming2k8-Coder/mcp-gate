@@ -142,7 +142,7 @@ func fetchHTTPSHop(ctx context.Context, rawURL string, hops int) (string, error)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "mcp-gate/0.1.0")
+	req.Header.Set("User-Agent", "swarm-gate/0.1.0")
 
 	resp, err := client.Do(req)
 	if err != nil {

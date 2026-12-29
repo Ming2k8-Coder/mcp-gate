@@ -3,11 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"swarm-gate/internal/config"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +23,7 @@ func TestDefaultTelemetryPathXDG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultTelemetryPathWithEnv failed: %v", err)
 	}
-	want := filepath.Join("/tmp/xdg-custom", "mcp-gate", "telemetry.jsonl")
+	want := filepath.Join("/tmp/xdg-custom", "swarm-gate", "telemetry.jsonl")
 	if p != want {
 		t.Fatalf("got %q, want %q", p, want)
 	}
@@ -32,7 +32,7 @@ func TestDefaultTelemetryPathXDG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultTelemetryPathWithEnv default failed: %v", err)
 	}
-	suffix := filepath.Join(".config", "mcp-gate", "telemetry.jsonl")
+	suffix := filepath.Join(".config", "swarm-gate", "telemetry.jsonl")
 	if !strings.HasSuffix(pDefault, suffix) {
 		t.Fatalf("default path %q does not end with %q", pDefault, suffix)
 	}

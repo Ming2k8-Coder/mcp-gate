@@ -3,7 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 func (r *Registry) networkTools() []ToolDef {

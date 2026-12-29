@@ -98,7 +98,7 @@ func ValidateAllowlistCommand(argv []string, allowed []string, jailEnabled bool)
 	}
 	base := filepath.Base(prog)
 	if !slices.Contains(allowed, base) {
-		return "", nil, fmt.Errorf("command %q is not in allowlist (%s). Add it in the mcp-gate dashboard or enable Raw Shell", base, strings.Join(allowed, ", "))
+		return "", nil, fmt.Errorf("command %q is not in allowlist (%s). Add it in the swarm-gate dashboard or enable Raw Shell", base, strings.Join(allowed, ", "))
 	}
 
 	if jailEnabled {

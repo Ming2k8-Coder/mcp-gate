@@ -59,7 +59,7 @@ func NewAgentToken(id, role string, readOnly, allowShell bool) (string, AgentTok
 	if _, err := rand.Read(buf[:]); err != nil {
 		return "", AgentTokenEntry{}, err
 	}
-	raw := "mcpag_" + hex.EncodeToString(buf[:])
+	raw := "swmag_" + hex.EncodeToString(buf[:])
 	entry := AgentTokenEntry{
 		ID:         id,
 		Role:       strings.TrimSpace(role),

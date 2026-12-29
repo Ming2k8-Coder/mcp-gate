@@ -13,13 +13,13 @@ func TestDefaultHomeDirXDG(t *testing.T) {
 		}
 		return ""
 	})
-	want := filepath.Join("/tmp/xdg-cfg", "mcp-gate")
+	want := filepath.Join("/tmp/xdg-cfg", "swarm-gate")
 	if got != want {
 		t.Fatalf("DefaultHomeDirWithEnv(XDG) = %q, want %q", got, want)
 	}
 
 	gotDefault := DefaultHomeDirWithEnv(func(string) string { return "" })
-	suffix := filepath.Join(".config", "mcp-gate")
+	suffix := filepath.Join(".config", "swarm-gate")
 	if !strings.HasSuffix(gotDefault, suffix) {
 		t.Fatalf("DefaultHomeDirWithEnv(empty) = %q, expected suffix %q", gotDefault, suffix)
 	}

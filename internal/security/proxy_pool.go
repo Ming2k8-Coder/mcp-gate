@@ -38,9 +38,9 @@ func NewProxyPool(rawURLs []string) (*ProxyPool, error) {
 	return p, nil
 }
 
-// NewProxyPoolFromEnv loads comma-separated proxy URLs from MCP_GATE_PROXIES.
+// NewProxyPoolFromEnv loads comma-separated proxy URLs from SWARM_GATE_PROXIES.
 func NewProxyPoolFromEnv() (*ProxyPool, error) {
-	raw := strings.TrimSpace(os.Getenv("MCP_GATE_PROXIES"))
+	raw := strings.TrimSpace(os.Getenv("SWARM_GATE_PROXIES"))
 	if raw == "" {
 		return NewProxyPool(nil)
 	}

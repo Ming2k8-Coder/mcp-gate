@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// TestStressBenchmarkSuite exercises the compiled mcp-gate binary across
+// TestStressBenchmarkSuite exercises the compiled swarm-gate binary across
 // agy-fast-equivalent heavy scenarios on a 2,500-file dirty git monorepo +
 // 500 noise files:
 //  1. 2,500-file + 500-noise monorepo batch_search (rg path AND pure-Go fallback)

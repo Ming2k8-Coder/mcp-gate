@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mcp-gate/internal/security"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/security"
 	"time"
 )
 

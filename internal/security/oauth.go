@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mcp-gate/internal/config"
 	"net/url"
 	"os"
 	"slices"
 	"sort"
 	"strings"
+	"swarm-gate/internal/config"
 	"sync"
 	"time"
 )

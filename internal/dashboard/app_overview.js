@@ -77,7 +77,7 @@
 
 // --- Orchestra Auto-Discovery & Real-Event Packet Animation ---
 (function initOrchestraPackets() {
-  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminMeta = document.querySelector('meta[name="swarm-gate-admin"]');
   const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
   const knownAgents = new Set();
   let lastEventKey = '';
@@ -93,7 +93,7 @@
 
   async function pollOrchestra() {
     try {
-      const res = await fetch('/api/swarm', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      const res = await fetch('/api/swarm', { headers: { 'X-Swarm-Gate-Admin': adminToken } });
       if (!res.ok) return;
       const data = await res.json();
       const board = data.board || {};
@@ -146,9 +146,9 @@
 
 // --- Scoped Agent Links (Generate / Revoke) ---
 (function initAgentLinks() {
-  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminMeta = document.querySelector('meta[name="swarm-gate-admin"]');
   const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
-  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+  const headers = { 'Content-Type': 'application/json', 'X-Swarm-Gate-Admin': adminToken };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const sessionTokens = new Map();
 
@@ -157,7 +157,7 @@
     const pill = document.getElementById('agentLinksCountPill');
     if (!body) return;
     try {
-      const res = await fetch('/api/agent-links', { headers: { 'X-MCP-Gate-Admin': adminToken } });
+      const res = await fetch('/api/agent-links', { headers: { 'X-Swarm-Gate-Admin': adminToken } });
       if (!res.ok) return;
       const data = await res.json();
       const links = Array.isArray(data.links) ? data.links : [];
@@ -225,9 +225,9 @@
 
 // --- Send to Gemini Web (with quick Resume button) ---
 (function initGeminiSend() {
-  const adminMeta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const adminMeta = document.querySelector('meta[name="swarm-gate-admin"]');
   const adminToken = adminMeta ? adminMeta.getAttribute('content') || '' : '';
-  const headers = { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': adminToken };
+  const headers = { 'Content-Type': 'application/json', 'X-Swarm-Gate-Admin': adminToken };
   const out = document.getElementById('gemSendOut');
 
   async function sendPrompt(promptText) {

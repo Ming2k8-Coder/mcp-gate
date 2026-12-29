@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"swarm-gate/internal/config"
 )
 
 //go:embed all:templates
@@ -24,7 +24,7 @@ const (
 // Options controls template rendering and installation.
 type Options struct {
 	Profile string // "fast" (default) or "full"
-	Binary  string // binary name or absolute path (default: "mcp-gate")
+	Binary  string // binary name or absolute path (default: "swarm-gate")
 	Version string // default: config.Version
 	Force   bool   // overwrite existing files on Install
 }
@@ -75,11 +75,11 @@ func DefaultDestDir(target string, global bool, projectDir, userHome string) (st
 		switch t {
 		case TargetAgy:
 			if gemHome := strings.TrimSpace(os.Getenv("GEMINI_HOME")); gemHome != "" {
-				return filepath.Join(gemHome, "config", "plugins", "mcp-gate"), nil
+				return filepath.Join(gemHome, "config", "plugins", "swarm-gate"), nil
 			}
-			return filepath.Join(userHome, ".gemini", "config", "plugins", "mcp-gate"), nil
+			return filepath.Join(userHome, ".gemini", "config", "plugins", "swarm-gate"), nil
 		case TargetOMP:
-			return filepath.Join(userHome, ".config", "omp", "mcp-gate"), nil
+			return filepath.Join(userHome, ".config", "omp", "swarm-gate"), nil
 		}
 	}
 	base := strings.TrimSpace(projectDir)
@@ -95,9 +95,9 @@ func DefaultDestDir(target string, global bool, projectDir, userHome string) (st
 	}
 	switch t {
 	case TargetAgy:
-		return filepath.Join(absBase, ".agents", "plugins", "mcp-gate"), nil
+		return filepath.Join(absBase, ".agents", "plugins", "swarm-gate"), nil
 	case TargetOMP:
-		return filepath.Join(absBase, ".omp", "mcp-gate"), nil
+		return filepath.Join(absBase, ".omp", "swarm-gate"), nil
 	}
 	return "", fmt.Errorf("unsupported target %q", t)
 }
@@ -117,7 +117,7 @@ func Render(target string, opts Options) ([]RenderedFile, error) {
 	}
 	binary := strings.TrimSpace(opts.Binary)
 	if binary == "" {
-		binary = "mcp-gate"
+		binary = "swarm-gate"
 	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {

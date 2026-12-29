@@ -5,14 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/tools"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/tools"
 	"syscall"
 	"time"
 )
@@ -53,7 +53,7 @@ func runDaemonSubcommand(cmdName string, args []string) int {
 func cmdStart(cfg *config.State, args []string) int {
 	opts, err := parseCLIWithEnv(args, os.Getenv)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'mcp-gate --help' for usage.\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'swarm-gate --help' for usage.\n", err)
 		return 2
 	}
 	if opts.ShowHelp {
@@ -66,7 +66,7 @@ func cmdStart(cfg *config.State, args []string) int {
 	}
 
 	if pid, alive := readLivePID(cfg.PIDFile); alive {
-		fmt.Fprintf(os.Stderr, "mcp-gate is already running (pid %d).\nUse 'mcp-gate restart' or 'mcp-gate stop'.\n", pid)
+		fmt.Fprintf(os.Stderr, "swarm-gate is already running (pid %d).\nUse 'swarm-gate restart' or 'swarm-gate stop'.\n", pid)
 		return 1
 	}
 	if err := spawnDaemon(cfg, args); err != nil {
@@ -80,7 +80,7 @@ func cmdRestart(cfg *config.State, args []string) int {
 	// Validate flags before stopping the running instance.
 	opts, err := parseCLIWithEnv(args, os.Getenv)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'mcp-gate --help' for usage.\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'swarm-gate --help' for usage.\n", err)
 		return 2
 	}
 	if opts.ShowHelp {
@@ -97,7 +97,7 @@ func cmdRestart(cfg *config.State, args []string) int {
 			fmt.Fprintf(os.Stderr, "Error stopping pid %d: %v\n", pid, err)
 			return 1
 		}
-		fmt.Printf("Stopped previous mcp-gate (pid %d).\n", pid)
+		fmt.Printf("Stopped previous swarm-gate (pid %d).\n", pid)
 	}
 	if err := spawnDaemon(cfg, args); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -110,21 +110,21 @@ func cmdStop(cfg *config.State) int {
 	pid, alive := readLivePID(cfg.PIDFile)
 	if !alive {
 		_ = os.Remove(cfg.PIDFile)
-		fmt.Println("mcp-gate is not running.")
+		fmt.Println("swarm-gate is not running.")
 		return 0
 	}
 	if err := terminatePID(pid, cfg.PIDFile, 5*time.Second); err != nil {
 		fmt.Fprintf(os.Stderr, "Error stopping pid %d: %v\n", pid, err)
 		return 1
 	}
-	fmt.Printf("Stopped mcp-gate (pid %d).\n", pid)
+	fmt.Printf("Stopped swarm-gate (pid %d).\n", pid)
 	return 0
 }
 
 func cmdStatus(cfg *config.State, args []string) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Println("Usage: mcp-gate status")
+			fmt.Println("Usage: swarm-gate status")
 			return 0
 		}
 		fmt.Fprintf(os.Stderr, "Error: unknown argument %q for status\n", a)
@@ -170,7 +170,7 @@ func cmdLogs(cfg *config.State, args []string) int {
 		arg := args[i]
 		switch {
 		case arg == "-h" || arg == "--help":
-			fmt.Println("Usage: mcp-gate logs [-f|--follow] [-n|--lines <count>]")
+			fmt.Println("Usage: swarm-gate logs [-f|--follow] [-n|--lines <count>]")
 			return 0
 		case arg == "-f" || arg == "--follow":
 			follow = true
@@ -225,7 +225,7 @@ func spawnDaemon(cfg *config.State, args []string) error {
 	if err != nil {
 		return fmt.Errorf("open log file %s: %w", cfg.LogFile, err)
 	}
-	_, _ = fmt.Fprintf(logFile, "\n--- mcp-gate starting at %s ---\n", time.Now().Format(time.RFC3339))
+	_, _ = fmt.Fprintf(logFile, "\n--- swarm-gate starting at %s ---\n", time.Now().Format(time.RFC3339))
 
 	childArgs := append([]string{"--no-open"}, args...)
 	cmd := exec.Command(exe, childArgs...)
@@ -250,20 +250,20 @@ func spawnDaemon(cfg *config.State, args []string) error {
 	case err := <-done:
 		tail := readLastLines(cfg.LogFile, 20)
 		if tail != "" {
-			return fmt.Errorf("mcp-gate exited immediately (%w):\n%s", err, tail)
+			return fmt.Errorf("swarm-gate exited immediately (%w):\n%s", err, tail)
 		}
-		return fmt.Errorf("mcp-gate exited immediately: %w", err)
+		return fmt.Errorf("swarm-gate exited immediately: %w", err)
 	case <-time.After(600 * time.Millisecond):
 		// Confirm child wrote its PID file or is still alive.
 		if _, alive := readLivePID(cfg.PIDFile); !alive && !processAlive(childPID) {
-			return errors.New("mcp-gate failed to stay running; check 'mcp-gate logs'")
+			return errors.New("swarm-gate failed to stay running; check 'swarm-gate logs'")
 		}
 	}
 
 	snap := cfg.Snapshot()
-	fmt.Printf("Started mcp-gate in background (pid %d).\n", childPID)
+	fmt.Printf("Started swarm-gate in background (pid %d).\n", childPID)
 	fmt.Printf("Config: %s\n", cfg.ConfigFile)
-	fmt.Printf("Logs:   %s (follow: mcp-gate logs -f)\n", cfg.LogFile)
+	fmt.Printf("Logs:   %s (follow: swarm-gate logs -f)\n", cfg.LogFile)
 	if snap.StaticPublicURL != "" {
 		fmt.Printf("Public: %s\n", snap.StaticPublicURL)
 	}
@@ -320,7 +320,7 @@ func tailLogFile(path string, lines int, follow bool, stdout, stderr io.Writer) 
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			fmt.Fprintf(stderr, "No log file yet at %s (start with 'mcp-gate start').\n", path)
+			fmt.Fprintf(stderr, "No log file yet at %s (start with 'swarm-gate start').\n", path)
 			return 1
 		}
 		fmt.Fprintf(stderr, "Error reading log file: %v\n", err)

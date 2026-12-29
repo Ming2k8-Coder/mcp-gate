@@ -43,7 +43,7 @@ var DefaultAllowedCommands = []string{
 	"head", "tail", "wc", "stat", "file", "diff", "jq", "uname", "whoami", "id",
 }
 
-// Persistent holds user preferences saved in ~/.config/mcp-gate/config.json.
+// Persistent holds user preferences saved in ~/.config/swarm-gate/config.json.
 // Dangerous toggles (AllowRawShell, SkipJail) are intentionally NOT persisted
 // so restarts always fail safe.
 type Persistent struct {
@@ -121,14 +121,14 @@ func DefaultHomeDir() string {
 func DefaultHomeDirWithEnv(getenv func(string) string) string {
 	if getenv != nil {
 		if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
-			return filepath.Join(xdg, "mcp-gate")
+			return filepath.Join(xdg, "swarm-gate")
 		}
 	}
 	h, err := os.UserHomeDir()
 	if err != nil || h == "" {
-		return filepath.Join(os.TempDir(), "mcp-gate")
+		return filepath.Join(os.TempDir(), "swarm-gate")
 	}
-	return filepath.Join(h, ".config", "mcp-gate")
+	return filepath.Join(h, ".config", "swarm-gate")
 }
 
 func NewState(homeDir string) (*State, error) {
@@ -146,8 +146,8 @@ func NewState(homeDir string) (*State, error) {
 		HomeDir:     homeDir,
 		ConfigFile:  filepath.Join(homeDir, "config.json"),
 		TokenFile:   filepath.Join(homeDir, "token"),
-		PIDFile:     filepath.Join(homeDir, "mcp-gate.pid"),
-		LogFile:     filepath.Join(homeDir, "mcp-gate.log"),
+		PIDFile:     filepath.Join(homeDir, "swarm-gate.pid"),
+		LogFile:     filepath.Join(homeDir, "swarm-gate.log"),
 		OAuthFile:   filepath.Join(homeDir, "oauth-store.json"),
 		Port:        9494,
 		AdminSecret: adminSecret,

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
 	"os/exec"
 	"regexp"
 	"strings"
+	"swarm-gate/internal/config"
 	"sync"
 	"time"
 )

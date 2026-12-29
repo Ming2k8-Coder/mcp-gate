@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"mcp-gate/internal/tools"
+	"swarm-gate/internal/tools"
 )
 
 func defaultGeminiCookiePath() string {
@@ -15,7 +15,7 @@ func defaultGeminiCookiePath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".config", "mcp-gate", "cookies", "gem-1.json")
+	return filepath.Join(home, ".config", "swarm-gate", "cookies", "gem-1.json")
 }
 
 func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {

@@ -4,21 +4,21 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tools"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/server"
+	"swarm-gate/internal/tools"
 	"syscall"
 	"time"
 )
 
 func printStdioUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage: mcp-gate stdio [options] [project-dir]
+	fmt.Fprint(w, `Usage: swarm-gate stdio [options] [project-dir]
 
-Run mcp-gate as a local stdio MCP server (ideal for Antigravity/agy, OMP, Claude Code, OpenCode).
+Run swarm-gate as a local stdio MCP server (ideal for Antigravity/agy, OMP, Claude Code, OpenCode).
 Uses an ephemeral in-memory state so parallel agent sessions never conflict with the HTTP daemon.
 
 Options:
@@ -199,10 +199,10 @@ func runStdioSubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 		return 2
 	}
 
-	if !noTelemetry && (getenv == nil || strings.TrimSpace(getenv("MCP_GATE_NO_TELEMETRY")) != "1") {
+	if !noTelemetry && (getenv == nil || strings.TrimSpace(getenv("SWARM_GATE_NO_TELEMETRY")) != "1") {
 		tPath := strings.TrimSpace(telemetryFile)
 		if tPath == "" && getenv != nil {
-			tPath = strings.TrimSpace(getenv("MCP_GATE_TELEMETRY_FILE"))
+			tPath = strings.TrimSpace(getenv("SWARM_GATE_TELEMETRY_FILE"))
 		}
 		if tPath == "" {
 			tPath = filepath.Join(homeDir, "telemetry.jsonl")

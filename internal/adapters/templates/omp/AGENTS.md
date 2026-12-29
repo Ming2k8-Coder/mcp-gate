@@ -1,4 +1,4 @@
-# mcp-gate Routing Rules (OMP)
+# swarm-gate Routing Rules (OMP)
 
 Prefer `mcp-gate` batched tools to minimize round-trips and keep context tight:
 

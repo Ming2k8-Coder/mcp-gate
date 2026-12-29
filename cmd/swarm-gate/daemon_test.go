@@ -42,7 +42,7 @@ func TestLastNLinesAndTailLogFile(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	logPath := filepath.Join(dir, "mcp-gate.log")
+	logPath := filepath.Join(dir, "swarm-gate.log")
 	var out, errBuf bytes.Buffer
 	if code := tailLogFile(logPath, 10, false, &out, &errBuf); code != 1 || !strings.Contains(errBuf.String(), "No log file yet") {
 		t.Fatalf("expected exit 1 for missing log, got code=%d err=%q", code, errBuf.String())

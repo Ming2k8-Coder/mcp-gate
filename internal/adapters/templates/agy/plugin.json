@@ -1,6 +1,6 @@
 {
-  "name": "mcp-gate",
-  "displayName": "mcp-gate",
+  "name": "swarm-gate",
+  "displayName": "swarm-gate",
   "version": "{{VERSION}}",
   "description": "Fast Go MCP & direct CLI toolkit for batched search, symbol outlines, multi-file edits, and parallel checks.",
   "logo": "assets/logo.svg",

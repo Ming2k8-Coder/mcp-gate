@@ -46,7 +46,7 @@ func TestRunStdioSubcommandEphemeralAndNoConfigMutation(t *testing.T) {
 		t.Fatalf("fast profile should exclude read_file: %s", out.String())
 	}
 	// Ephemeral mode must NOT create or mutate config.json in XDG_CONFIG_HOME.
-	if _, err := os.Stat(filepath.Join(xdg, "mcp-gate", "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(xdg, "swarm-gate", "config.json")); !os.IsNotExist(err) {
 		t.Fatalf("expected stdio ephemeral state not to write config.json, stat err=%v", err)
 	}
 }

@@ -112,8 +112,8 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 }
 
 func TestGenerateBaselineReport(t *testing.T) {
-	if os.Getenv("MCP_GATE_UPDATE_BASELINE") != "1" {
-		t.Skip("set MCP_GATE_UPDATE_BASELINE=1 to regenerate docs/benchmarks/baseline.{json,md}")
+	if os.Getenv("SWARM_GATE_UPDATE_BASELINE") != "1" {
+		t.Skip("set SWARM_GATE_UPDATE_BASELINE=1 to regenerate docs/benchmarks/baseline.{json,md}")
 	}
 	report, err := RunBaseline(t.TempDir(), 5)
 	if err != nil {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 func (r *Registry) boardTools() []ToolDef {

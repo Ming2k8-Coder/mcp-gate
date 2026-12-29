@@ -5,22 +5,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/tools"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/tools"
 	"syscall"
 	"time"
 )
 
 func printToolCLIUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  mcp-gate cli [options] <tool> ['<json-args>']
-  mcp-gate cli --list [--profile full|fast]
+  swarm-gate cli [options] <tool> ['<json-args>']
+  swarm-gate cli --list [--profile full|fast]
 
-Invoke any mcp-gate tool directly without JSON-RPC / MCP handshake overhead
+Invoke any swarm-gate tool directly without JSON-RPC / MCP handshake overhead
 (ideal for /swarm workers, shell scripts, and quick terminal queries).
 
 Options:
@@ -43,10 +43,10 @@ Arguments:
   <json-args>               JSON object of tool arguments (default: stdin if piped, else "{}")
 
 Examples:
-  mcp-gate cli batch_search '{"queries":[{"type":"symbol","pattern":"NewRegistry"}]}'
-  mcp-gate cli quick_outline '{"paths":["internal/tools/search.go"]}'
-  mcp-gate cli --shell run_checks '{"commands":[{"name":"test","command":"go test ./..."}]}'
-  echo '{"paths":["go.mod"]}' | mcp-gate cli quick_outline
+  swarm-gate cli batch_search '{"queries":[{"type":"symbol","pattern":"NewRegistry"}]}'
+  swarm-gate cli quick_outline '{"paths":["internal/tools/search.go"]}'
+  swarm-gate cli --shell run_checks '{"commands":[{"name":"test","command":"go test ./..."}]}'
+  echo '{"paths":["go.mod"]}' | swarm-gate cli quick_outline
 `)
 }
 
@@ -220,7 +220,7 @@ func runCLISubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	}
 
 	if len(positionals) == 0 {
-		fmt.Fprintln(stderr, "Error: missing <tool> name (run 'mcp-gate cli --help' or 'mcp-gate cli --list')")
+		fmt.Fprintln(stderr, "Error: missing <tool> name (run 'swarm-gate cli --help' or 'swarm-gate cli --list')")
 		return 2
 	}
 	toolName := strings.TrimSpace(positionals[0])
@@ -234,10 +234,10 @@ func runCLISubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		return emitCLIError(stdout, stderr, jsonOutput, toolName, err, 2)
 	}
 
-	if !noTelemetry && (getenv == nil || strings.TrimSpace(getenv("MCP_GATE_NO_TELEMETRY")) != "1") {
+	if !noTelemetry && (getenv == nil || strings.TrimSpace(getenv("SWARM_GATE_NO_TELEMETRY")) != "1") {
 		tPath := strings.TrimSpace(telemetryFile)
 		if tPath == "" && getenv != nil {
-			tPath = strings.TrimSpace(getenv("MCP_GATE_TELEMETRY_FILE"))
+			tPath = strings.TrimSpace(getenv("SWARM_GATE_TELEMETRY_FILE"))
 		}
 		if tPath == "" {
 			tPath = filepath.Join(homeDir, "telemetry.jsonl")

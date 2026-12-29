@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mcp-gate/internal/tools"
 	"strings"
+	"swarm-gate/internal/tools"
 )
 
 func runTelemetrySubcommand(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -18,7 +18,7 @@ func runTelemetrySubcommand(args []string, stdout, stderr io.Writer, getenv func
 		arg := args[i]
 		switch arg {
 		case "-h", "--help":
-			fmt.Fprint(stdout, `Usage: mcp-gate telemetry [path] [--all] [--json]
+			fmt.Fprint(stdout, `Usage: swarm-gate telemetry [path] [--all] [--json]
 
 Summarize JSONL tool-call telemetry logs (latency p50/p95, bytes, truncation, per-tool breakdown).
 
@@ -28,8 +28,8 @@ Options:
   -h, --help  Show this help message
 
 Default path:
-  $MCP_GATE_TELEMETRY_FILE, or $XDG_CONFIG_HOME/mcp-gate/telemetry.jsonl,
-  or ~/.config/mcp-gate/telemetry.jsonl
+  $SWARM_GATE_TELEMETRY_FILE, or $XDG_CONFIG_HOME/mcp-gate/telemetry.jsonl,
+  or ~/.config/swarm-gate/telemetry.jsonl
 `)
 			return 0
 		case "--json":
@@ -50,7 +50,7 @@ Default path:
 	}
 
 	if targetPath == "" && getenv != nil {
-		targetPath = strings.TrimSpace(getenv("MCP_GATE_TELEMETRY_FILE"))
+		targetPath = strings.TrimSpace(getenv("SWARM_GATE_TELEMETRY_FILE"))
 	}
 	if targetPath == "" {
 		p, err := tools.DefaultTelemetryPathWithEnv(getenv)

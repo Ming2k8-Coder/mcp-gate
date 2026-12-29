@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"mcp-gate/internal/security"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"swarm-gate/internal/security"
 )
 
 type SkillMeta struct {
@@ -305,7 +305,7 @@ func (r *Registry) skillTools() []ToolDef {
 					"skills":     filtered,
 				}
 				if len(r.cfg.GetSkillsDirs()) == 0 {
-					resp["hint"] = "No skillsDirs configured. Add one in the mcp-gate dashboard or pass --skills-dir <path>."
+					resp["hint"] = "No skillsDirs configured. Add one in the swarm-gate dashboard or pass --skills-dir <path>."
 				}
 				out, _ := json.MarshalIndent(resp, "", "  ")
 				return string(out), nil

@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/security"
+	"swarm-gate/internal/tools"
+	"swarm-gate/internal/tunnel"
 	"testing"
 	"time"
 )
@@ -135,7 +135,7 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 	// Blocked when proxied through tunnel header
 	req := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
 	req.Host = "127.0.0.1:9494"
-	req.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	req.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	req.Header.Set("Cf-Ray", "abc")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -155,7 +155,7 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 	// Allowed locally with admin secret
 	req3 := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
 	req3.Host = "127.0.0.1:9494"
-	req3.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	req3.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	rec3 := httptest.NewRecorder()
 	h.ServeHTTP(rec3, req3)
 	if rec3.Code != http.StatusOK || !bytes.Contains(rec3.Body.Bytes(), []byte(`"recentCalls"`)) {
@@ -241,7 +241,7 @@ func TestWorkspaceAdminAPIs(t *testing.T) {
 	body := `{"name":"api","path":` + `"` + strings.ReplaceAll(dirB, `\`, `\\`) + `"` + `}`
 	reqAdd := httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(body))
 	reqAdd.Host = "127.0.0.1:9494"
-	reqAdd.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqAdd.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	reqAdd.Header.Set("Content-Type", "application/json")
 	recAdd := httptest.NewRecorder()
 	h.ServeHTTP(recAdd, reqAdd)
@@ -262,7 +262,7 @@ func TestWorkspaceAdminAPIs(t *testing.T) {
 	// Remove second workspace
 	reqRm := httptest.NewRequest(http.MethodPost, "/api/workspaces/remove", strings.NewReader(`{"name":"api"}`))
 	reqRm.Host = "127.0.0.1:9494"
-	reqRm.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqRm.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	reqRm.Header.Set("Content-Type", "application/json")
 	recRm := httptest.NewRecorder()
 	h.ServeHTTP(recRm, reqRm)
@@ -295,7 +295,7 @@ func TestConfigPersistenceAndFailSafeDefaults(t *testing.T) {
 	if _, err := cfg1.AddWorkspace("beta", wsB, false); err != nil {
 		t.Fatal(err)
 	}
-	mode, pub, cf := "none", "https://mcp.ngxc.io.vn", "mcp-gate"
+	mode, pub, cf := "none", "https://mcp.ngxc.io.vn", "swarm-gate"
 	if err := cfg1.SetTunnelConfig(&mode, &pub, &cf); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestConfigPersistenceAndFailSafeDefaults(t *testing.T) {
 	if len(snap.Workspaces) != 2 {
 		t.Fatalf("expected 2 persisted workspaces, got %+v", snap.Workspaces)
 	}
-	if snap.TunnelMode != "none" || snap.StaticPublicURL != "https://mcp.ngxc.io.vn" || snap.CloudflareTunnel != "mcp-gate" {
+	if snap.TunnelMode != "none" || snap.StaticPublicURL != "https://mcp.ngxc.io.vn" || snap.CloudflareTunnel != "swarm-gate" {
 		t.Fatalf("tunnel config did not persist: mode=%q pub=%q cf=%q", snap.TunnelMode, snap.StaticPublicURL, snap.CloudflareTunnel)
 	}
 	if !snap.ReadOnly || !snap.ShellEnabled {
@@ -325,7 +325,7 @@ func TestConfigPersistenceAndFailSafeDefaults(t *testing.T) {
 	srv := New(cfg2, tools.NewRegistry(cfg2), security.NewOAuthStore(""), tunnel.NewManager(cfg2))
 	reqBad := httptest.NewRequest(http.MethodPost, "/api/set-tunnel", strings.NewReader(`{"mode":"cloudflare","publicUrl":"","cloudflareTunnel":"my-tun"}`))
 	reqBad.Host = "127.0.0.1:9494"
-	reqBad.Header.Set("X-MCP-Gate-Admin", cfg2.AdminSecret)
+	reqBad.Header.Set("X-Swarm-Gate-Admin", cfg2.AdminSecret)
 	reqBad.Header.Set("Content-Type", "application/json")
 	recBad := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recBad, reqBad)
@@ -353,7 +353,7 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 	addBody := `{"path":` + `"` + strings.ReplaceAll(skillsDir, `\`, `\\`) + `"` + `}`
 	reqAdd := httptest.NewRequest(http.MethodPost, "/api/skills-dirs", strings.NewReader(addBody))
 	reqAdd.Host = "127.0.0.1:9494"
-	reqAdd.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqAdd.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	reqAdd.Header.Set("Content-Type", "application/json")
 	recAdd := httptest.NewRecorder()
 	h.ServeHTTP(recAdd, reqAdd)
@@ -406,7 +406,7 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 	// Remove skillsDir via local-admin API
 	reqRm := httptest.NewRequest(http.MethodPost, "/api/skills-dirs/remove", strings.NewReader(addBody))
 	reqRm.Host = "127.0.0.1:9494"
-	reqRm.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqRm.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	reqRm.Header.Set("Content-Type", "application/json")
 	recRm := httptest.NewRecorder()
 	h.ServeHTTP(recRm, reqRm)
@@ -495,7 +495,7 @@ func TestDashboardTelemetryAndRecentCallsUI(t *testing.T) {
 
 	dashReq := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
 	dashReq.Host = "127.0.0.1:9494"
-	dashReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	dashReq.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
 	dashRec := httptest.NewRecorder()
 	h.ServeHTTP(dashRec, dashReq)
 	if dashRec.Code != http.StatusOK {

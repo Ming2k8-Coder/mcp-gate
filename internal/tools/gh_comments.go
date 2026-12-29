@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	ghAgentHTMLRe   = regexp.MustCompile(`(?s)<!--\s*mcp-gate-agent:(\{.*?\})\s*-->|<!--\s*alolite-agent:(\{.*?\})\s*-->`)
+	ghAgentHTMLRe   = regexp.MustCompile(`(?s)<!--\s*swarm-gate-agent:(\{.*?\})\s*-->`)
 	ghAgentPrefixRe = regexp.MustCompile(`(?i)^\s*\*\*\[agent:([A-Za-z0-9_.-]+)\s*\|\s*([A-Za-z0-9_.-]+)\s*\|\s*([A-Za-z0-9_.-]+)\]\*\*\s*`)
 )
 
@@ -40,7 +40,7 @@ func formatGHComment(agent, tag, msg string) string {
 	}
 	metaJSON, _ := json.Marshal(meta)
 	header := fmt.Sprintf("**[agent:%s | %s | %s]**", agent, role, tag)
-	footer := fmt.Sprintf("<!-- mcp-gate-agent:%s -->", string(metaJSON))
+	footer := fmt.Sprintf("<!-- swarm-gate-agent:%s -->", string(metaJSON))
 	return fmt.Sprintf("%s\n\n%s\n\n%s", header, strings.TrimSpace(msg), footer)
 }
 
@@ -48,12 +48,8 @@ func formatGHComment(agent, tag, msg string) string {
 // visible header prefix and assigns a trust tier relative to ownerLogin.
 func parseGHComment(id int64, author, createdAt, body, htmlURL, ownerLogin string) ParsedGHComment {
 	var meta map[string]string
-	if m := ghAgentHTMLRe.FindStringSubmatch(body); len(m) >= 3 {
-		raw := m[1]
-		if raw == "" {
-			raw = m[2]
-		}
-		_ = json.Unmarshal([]byte(raw), &meta)
+	if m := ghAgentHTMLRe.FindStringSubmatch(body); len(m) >= 2 {
+		_ = json.Unmarshal([]byte(m[1]), &meta)
 	}
 	if len(meta) == 0 {
 		if m := ghAgentPrefixRe.FindStringSubmatch(body); len(m) == 4 {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 type agentLinkStore struct {

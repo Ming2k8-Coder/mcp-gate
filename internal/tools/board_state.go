@@ -43,7 +43,7 @@ type boardState struct {
 var boardMu sync.Mutex
 
 func boardFilePath(wsName string) (string, error) {
-	if override := strings.TrimSpace(os.Getenv("MCP_GATE_BOARD_DIR")); override != "" {
+	if override := strings.TrimSpace(os.Getenv("SWARM_GATE_BOARD_DIR")); override != "" {
 		return filepath.Join(override, sanitizeBoardName(wsName)+".json"), nil
 	}
 	base := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
@@ -54,7 +54,7 @@ func boardFilePath(wsName string) (string, error) {
 		}
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, "mcp-gate", "board", sanitizeBoardName(wsName)+".json"), nil
+	return filepath.Join(base, "swarm-gate", "board", sanitizeBoardName(wsName)+".json"), nil
 }
 
 func sanitizeBoardName(s string) string {

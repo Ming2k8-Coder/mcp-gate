@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 ---
-# mcp-gate Tool Routing & Latency Rules (Antigravity)
+# swarm-gate Tool Routing & Latency Rules (Antigravity)
 
 Batch multi-file reads, searches, edits, and checks into ONE `mcp-gate_gate` call to cut turns, context tokens, and tool-review latency to `1/N`.
 

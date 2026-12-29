@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mcp-gate/internal/security"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"swarm-gate/internal/security"
 	"sync"
 	"time"
 )
@@ -91,7 +91,7 @@ func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd,
 	}
 	snap := r.cfg.Snapshot()
 	if !snap.ShellEnabled {
-		return nil, "", errors.New("shell is disabled (default). Enable it in the mcp-gate dashboard")
+		return nil, "", errors.New("shell is disabled (default). Enable it in the swarm-gate dashboard")
 	}
 	if snap.AllowRawShell {
 		var cmd *exec.Cmd
@@ -149,7 +149,7 @@ func scrubbedEnv(base []string, extra ...string) []string {
 		"NPM_TOKEN":             true,
 		"PYPI_TOKEN":            true,
 		"DOCKER_AUTH_CONFIG":    true,
-		"MCP_GATE_TOKEN":        true,
+		"SWARM_GATE_TOKEN":      true,
 	}
 	suffixes := []string{
 		"_SECRET",

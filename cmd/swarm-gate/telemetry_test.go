@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"mcp-gate/internal/tools"
 	"os"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/tools"
 	"testing"
 )
 

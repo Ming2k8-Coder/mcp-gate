@@ -22,7 +22,7 @@ func TestParseCLIHelpAndVersion(t *testing.T) {
 	var buf bytes.Buffer
 	printUsage(&buf)
 	out := buf.String()
-	for _, want := range []string{"Usage:", "--port", "--tunnel", "--no-tunnel", "--enable-shell", "Examples:", "MCP_GATE_TOKEN"} {
+	for _, want := range []string{"Usage:", "--port", "--tunnel", "--no-tunnel", "--enable-shell", "Examples:", "SWARM_GATE_TOKEN"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("usage missing %q:\n%s", want, out)
 		}
@@ -57,8 +57,8 @@ func TestParseCLIErrors(t *testing.T) {
 		{"--no-tunnel", "--tunnel", "cloudflare"},
 		{"--allow-raw-shell"},
 		{"--token", "0123456789abcdef", "--rotate-token"},
-		{"--cf-tunnel", "mcp-gate"},
-		{"--cf-tunnel", "mcp-gate", "--no-tunnel", "--public-url", "https://mcp.ngxc.io.vn"},
+		{"--cf-tunnel", "swarm-gate"},
+		{"--cf-tunnel", "swarm-gate", "--no-tunnel", "--public-url", "https://mcp.ngxc.io.vn"},
 		{"--public-url", "http://mcp.ngxc.io.vn"},
 		{"--public-url", "https://mcp.ngxc.io.vn/mcp"},
 		{"dir1", "dir2"},
@@ -69,31 +69,31 @@ func TestParseCLIErrors(t *testing.T) {
 			t.Fatalf("expected error for %v, got nil", args)
 		}
 	}
-	named, err := parseCLI([]string{"--cf-tunnel", "mcp-gate", "--public-url", "https://mcp.ngxc.io.vn/"})
+	named, err := parseCLI([]string{"--cf-tunnel", "swarm-gate", "--public-url", "https://mcp.ngxc.io.vn/"})
 	if err != nil {
 		t.Fatalf("expected named tunnel args to pass: %v", err)
 	}
-	if named.TunnelMode != "cloudflare" || named.PublicURL != "https://mcp.ngxc.io.vn" || named.CloudflareTunnel != "mcp-gate" {
+	if named.TunnelMode != "cloudflare" || named.PublicURL != "https://mcp.ngxc.io.vn" || named.CloudflareTunnel != "swarm-gate" {
 		t.Fatalf("unexpected named tunnel opts: %+v", named)
 	}
 }
 
 func TestParseCLIAllowRawShellWithEnv(t *testing.T) {
 	withShell := func(k string) string {
-		if k == "MCP_GATE_ENABLE_SHELL" {
+		if k == "SWARM_GATE_ENABLE_SHELL" {
 			return "1"
 		}
 		return ""
 	}
 	opts, err := parseCLIWithEnv([]string{"--allow-raw-shell"}, withShell)
 	if err != nil {
-		t.Fatalf("expected --allow-raw-shell with MCP_GATE_ENABLE_SHELL=1 to succeed, got: %v", err)
+		t.Fatalf("expected --allow-raw-shell with SWARM_GATE_ENABLE_SHELL=1 to succeed, got: %v", err)
 	}
 	if !opts.AllowRawShell {
 		t.Fatalf("expected AllowRawShell=true, got %+v", opts)
 	}
 	if _, err := parseCLIWithEnv([]string{"--allow-raw-shell"}, func(string) string { return "" }); err == nil {
-		t.Fatalf("expected error without --enable-shell or MCP_GATE_ENABLE_SHELL=1")
+		t.Fatalf("expected error without --enable-shell or SWARM_GATE_ENABLE_SHELL=1")
 	}
 }
 

@@ -3,10 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
+	"swarm-gate/internal/config"
 	"testing"
 )
 

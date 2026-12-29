@@ -3,11 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +12,11 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/security"
+	"swarm-gate/internal/server"
+	"swarm-gate/internal/tools"
+	"swarm-gate/internal/tunnel"
 	"syscall"
 	"time"
 )
@@ -24,7 +24,7 @@ import (
 var version = config.Version
 
 func printVersion() {
-	fmt.Printf("mcp-gate %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("swarm-gate %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 }
 
 func main() {
@@ -48,7 +48,7 @@ func main() {
 	}
 	opts, err := parseCLIWithEnv(os.Args[1:], os.Getenv)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'mcp-gate --help' for usage.\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n\nRun 'swarm-gate --help' for usage.\n", err)
 		os.Exit(2)
 	}
 	if opts.ShowHelp {
@@ -68,7 +68,7 @@ func main() {
 
 	explicitToken := opts.Token
 	if explicitToken == "" {
-		explicitToken = os.Getenv("MCP_GATE_TOKEN")
+		explicitToken = os.Getenv("SWARM_GATE_TOKEN")
 	}
 	if _, err := cfg.LoadOrCreateToken(explicitToken, opts.RotateToken); err != nil {
 		fatal(err)
@@ -102,21 +102,21 @@ func main() {
 	}
 
 	// Apply startup flags/env overrides only when explicitly set so persisted
-	// safe preferences in ~/.config/mcp-gate/config.json survive plain restarts.
+	// safe preferences in ~/.config/swarm-gate/config.json survive plain restarts.
 	var roPtr, shPtr, rawPtr, jailPtr *bool
-	if opts.ReadOnly || os.Getenv("MCP_GATE_READ_ONLY") == "1" {
+	if opts.ReadOnly || os.Getenv("SWARM_GATE_READ_ONLY") == "1" {
 		v := true
 		roPtr = &v
 	}
-	if opts.EnableShell || os.Getenv("MCP_GATE_ENABLE_SHELL") == "1" {
+	if opts.EnableShell || os.Getenv("SWARM_GATE_ENABLE_SHELL") == "1" {
 		v := true
 		shPtr = &v
 	}
-	if opts.AllowRawShell || os.Getenv("MCP_GATE_ALLOW_RAW_SHELL") == "1" {
+	if opts.AllowRawShell || os.Getenv("SWARM_GATE_ALLOW_RAW_SHELL") == "1" {
 		v := true
 		rawPtr = &v
 	}
-	if opts.SkipJail || os.Getenv("MCP_GATE_SKIP_JAIL") == "1" {
+	if opts.SkipJail || os.Getenv("SWARM_GATE_SKIP_JAIL") == "1" {
 		v := true
 		jailPtr = &v
 	}
@@ -125,12 +125,12 @@ func main() {
 	ro, sh, raw, jail := snap.ReadOnly, snap.ShellEnabled, snap.AllowRawShell, snap.SkipJail
 	_ = ro
 
-	cfg.FunnelHost = os.Getenv("MCP_GATE_FUNNEL_HOST")
+	cfg.FunnelHost = os.Getenv("SWARM_GATE_FUNNEL_HOST")
 
 	var pubPtr, cfPtr, modePtr *string
 	pubURL := opts.PublicURL
 	if pubURL == "" {
-		if envPub := strings.TrimSpace(os.Getenv("MCP_GATE_PUBLIC_URL")); envPub != "" {
+		if envPub := strings.TrimSpace(os.Getenv("SWARM_GATE_PUBLIC_URL")); envPub != "" {
 			clean, err := validatePublicURL(envPub)
 			if err != nil {
 				fatal(err)
@@ -143,7 +143,7 @@ func main() {
 	}
 	cfTunnel := opts.CloudflareTunnel
 	if cfTunnel == "" {
-		cfTunnel = strings.TrimSpace(os.Getenv("MCP_GATE_CF_TUNNEL"))
+		cfTunnel = strings.TrimSpace(os.Getenv("SWARM_GATE_CF_TUNNEL"))
 	}
 	if cfTunnel != "" {
 		cfPtr = &cfTunnel
@@ -151,7 +151,7 @@ func main() {
 
 	// Tunnel mode override (CLI > env > persisted config).
 	mode := snap.TunnelMode
-	if envMode := os.Getenv("MCP_GATE_TUNNEL"); envMode != "" {
+	if envMode := os.Getenv("SWARM_GATE_TUNNEL"); envMode != "" {
 		mode = envMode
 		modePtr = &mode
 	}
@@ -185,11 +185,11 @@ func main() {
 	defer func() { _ = os.Remove(cfg.PIDFile) }()
 
 	reg := tools.NewRegistry(cfg)
-	noTelemetry := opts.NoTelemetry || os.Getenv("MCP_GATE_NO_TELEMETRY") == "1"
+	noTelemetry := opts.NoTelemetry || os.Getenv("SWARM_GATE_NO_TELEMETRY") == "1"
 	if !noTelemetry {
 		telemetryPath := opts.TelemetryFile
 		if telemetryPath == "" {
-			telemetryPath = strings.TrimSpace(os.Getenv("MCP_GATE_TELEMETRY_FILE"))
+			telemetryPath = strings.TrimSpace(os.Getenv("SWARM_GATE_TELEMETRY_FILE"))
 		}
 		if tl, err := tools.NewTelemetryLogger(tools.TelemetryLogConfig{Path: telemetryPath}); err != nil {
 			fmt.Fprintf(os.Stderr, "Telemetry warning: %v\n", err)
@@ -207,7 +207,7 @@ func main() {
 	}
 
 	dashURL := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
-	fmt.Printf("mcp-gate v%s (Go static build)\n", version)
+	fmt.Printf("swarm-gate v%s (Go static build)\n", version)
 	wsList := cfg.ListWorkspaces()
 	if len(wsList) == 1 {
 		fmt.Printf("Workspace: %s (%s)\n", wsList[0].Name, wsList[0].Path)

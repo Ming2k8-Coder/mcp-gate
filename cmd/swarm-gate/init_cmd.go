@@ -3,12 +3,12 @@ package main
 import (
 	"fmt"
 	"io"
-	"mcp-gate/internal/adapters"
 	"strings"
+	"swarm-gate/internal/adapters"
 )
 
 func printInitUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage: mcp-gate init <agy|omp> [options]
+	fmt.Fprint(w, `Usage: swarm-gate init <agy|omp> [options]
 
 Install or print host adapter files (plugin manifest, MCP config, SessionStart hook,
 and routing rules) for Antigravity (agy) or OMP without mutating project GEMINI.md.
@@ -19,8 +19,8 @@ Targets:
   omp                       OMP stdio MCP config and routing rules (mcp.json, AGENTS.md)
 
 Options:
-  --global                  Install to user global config dir (~/.gemini/config/plugins/mcp-gate for agy)
-  --project <dir>           Install into <dir>/.agents/plugins/mcp-gate or <dir>/.omp/mcp-gate
+  --global                  Install to user global config dir (~/.gemini/config/plugins/swarm-gate for agy)
+  --project <dir>           Install into <dir>/.agents/plugins/swarm-gate or <dir>/.omp/mcp-gate
   --dest <dir>              Install into an explicit destination directory
   --profile <fast|full>     MCP tool profile in generated config (default: fast)
   --binary <path>           Binary name or absolute path to embed (default: mcp-gate)
@@ -29,9 +29,9 @@ Options:
   -h, --help                Show this help message
 
 Examples:
-  mcp-gate init agy
-  mcp-gate init agy --print
-  mcp-gate init omp --dest ~/.config/omp/mcp-gate --force
+  swarm-gate init agy
+  swarm-gate init agy --print
+  swarm-gate init omp --dest ~/.config/omp/swarm-gate --force
 `)
 }
 
@@ -42,7 +42,7 @@ func runInitSubcommand(args []string, stdout, stderr io.Writer, getenv func(stri
 		projectDir string
 		destDir    string
 		profile    = "fast"
-		binary     = "mcp-gate"
+		binary     = "swarm-gate"
 		printOnly  bool
 		force      bool
 	)
@@ -118,7 +118,7 @@ func runInitSubcommand(args []string, stdout, stderr io.Writer, getenv func(stri
 	}
 
 	if target == "" {
-		fmt.Fprintln(stderr, "Error: missing target (expected 'agy' or 'omp'; run 'mcp-gate init --help')")
+		fmt.Fprintln(stderr, "Error: missing target (expected 'agy' or 'omp'; run 'swarm-gate init --help')")
 		return 2
 	}
 

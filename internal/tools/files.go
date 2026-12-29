@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/security"
 )
 
 const (
@@ -707,7 +707,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 	if strings.TrimSpace(a.Verify) != "" && !a.DryRun {
 		snap := r.cfg.Snapshot()
 		if !snap.ShellEnabled {
-			report = append(report, "VERIFY skipped: shell is disabled in mcp-gate dashboard")
+			report = append(report, "VERIFY skipped: shell is disabled in swarm-gate dashboard")
 		} else {
 			res, err := r.execSingleCommand(ctx, a.Verify, 45_000)
 			if err != nil {

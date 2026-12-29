@@ -15,7 +15,7 @@ func TestCLISubcommandHelpAndList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit=%d stderr=%s", code, errBuf.String())
 	}
-	if !strings.Contains(out.String(), "mcp-gate cli") {
+	if !strings.Contains(out.String(), "swarm-gate cli") {
 		t.Fatalf("unexpected help output: %s", out.String())
 	}
 

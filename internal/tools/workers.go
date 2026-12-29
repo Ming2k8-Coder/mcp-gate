@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"mcp-gate/internal/security"
+	"swarm-gate/internal/security"
 )
 
 type workerSlot struct {

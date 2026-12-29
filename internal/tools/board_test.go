@@ -8,7 +8,7 @@ import (
 )
 
 func TestBoardQueueLifecycle(t *testing.T) {
-	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
 	reg, _, _ := newTestRegistry(t)
 	call := func(payload map[string]any) string {
 		t.Helper()
@@ -45,7 +45,7 @@ func TestBoardQueueLifecycle(t *testing.T) {
 }
 
 func TestBoardJoinInboxWho(t *testing.T) {
-	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
 	reg, _, _ := newTestRegistry(t)
 	call := func(payload map[string]any) string {
 		t.Helper()
@@ -82,7 +82,7 @@ func TestBoardJoinInboxWho(t *testing.T) {
 }
 
 func TestBoardHealthSkillsArchiveAndBranchConflict(t *testing.T) {
-	t.Setenv("MCP_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
 	reg, _, _ := newTestRegistry(t)
 	call := func(payload map[string]any) string {
 		t.Helper()

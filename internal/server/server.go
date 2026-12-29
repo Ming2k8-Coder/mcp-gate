@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/dashboard"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/url"
 	"strings"
+	"swarm-gate/internal/config"
+	"swarm-gate/internal/dashboard"
+	"swarm-gate/internal/security"
+	"swarm-gate/internal/tools"
+	"swarm-gate/internal/tunnel"
 	"sync"
 	"time"
 )
@@ -96,7 +96,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if corsPath {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, DELETE, HEAD")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, x-mcp-gate-token, mcp-protocol-version, mcp-method, mcp-name, *")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, x-swarm-gate-token, mcp-protocol-version, mcp-method, mcp-name, *")
 		w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id, *")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 	}
@@ -115,7 +115,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
 		}
-		if strings.HasPrefix(path, "/api/") && !security.SafeEqual(r.Header.Get("X-MCP-Gate-Admin"), s.cfg.AdminSecret) {
+		if strings.HasPrefix(path, "/api/") && !security.SafeEqual(r.Header.Get("X-Swarm-Gate-Admin"), s.cfg.AdminSecret) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 			return
 		}
@@ -152,7 +152,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Frame-Options", "DENY")
-		body := strings.Replace(dashboard.HTML, "__MCP_GATE_ADMIN__", s.cfg.AdminSecret, 1)
+		body := strings.Replace(dashboard.HTML, "__SWARM_GATE_ADMIN__", s.cfg.AdminSecret, 1)
 		_, _ = io.WriteString(w, body)
 	case r.Method == http.MethodGet && path == "/dashboard/style.css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -572,7 +572,7 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 				"prompts":   map[string]any{},
 			},
 			"serverInfo": map[string]any{
-				"name":    "mcp-gate",
+				"name":    "swarm-gate",
 				"title":   "MCP Gate",
 				"version": config.Version,
 			},
@@ -854,7 +854,7 @@ func (s *Server) handleMCPGet(w http.ResponseWriter, r *http.Request) {
 	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":          "online",
-			"service":         "mcp-gate",
+			"service":         "swarm-gate",
 			"version":         config.Version,
 			"protocolVersion": "2025-03-26",
 			"toolsCount":      s.tools.Count(),

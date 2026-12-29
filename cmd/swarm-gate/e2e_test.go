@@ -15,7 +15,7 @@ import (
 
 func buildTestBinary(tb testing.TB) string {
 	tb.Helper()
-	binName := "mcp-gate"
+	binName := "swarm-gate"
 	if runtime.GOOS == "windows" {
 		binName += ".exe"
 	}
@@ -64,7 +64,7 @@ describe('authenticate', () => {
 
 	tFile := filepath.Join(t.TempDir(), "telemetry.jsonl")
 
-	// 1. E2E: mcp-gate cli batch_search (symbol + related + auto-skip noise) with --json.
+	// 1. E2E: swarm-gate cli batch_search (symbol + related + auto-skip noise) with --json.
 	t.Run("cli_batch_search_json_and_telemetry", func(t *testing.T) {
 		start := time.Now()
 		cmd := exec.Command(bin, "cli",
@@ -108,7 +108,7 @@ describe('authenticate', () => {
 		}
 	})
 
-	// 2. E2E: mcp-gate cli quick_outline on SQL + test file.
+	// 2. E2E: swarm-gate cli quick_outline on SQL + test file.
 	t.Run("cli_quick_outline_sql_and_tests", func(t *testing.T) {
 		cmd := exec.Command(bin, "cli",
 			"--project", proj,
@@ -126,7 +126,7 @@ describe('authenticate', () => {
 		}
 	})
 
-	// 3. E2E: mcp-gate cli --read-only blocks apply_edits.
+	// 3. E2E: swarm-gate cli --read-only blocks apply_edits.
 	t.Run("cli_read_only_blocks_write", func(t *testing.T) {
 		cmd := exec.Command(bin, "cli",
 			"--project", proj,
@@ -143,7 +143,7 @@ describe('authenticate', () => {
 		}
 	})
 
-	// 4. E2E: mcp-gate stdio --profile fast over real OS pipes.
+	// 4. E2E: swarm-gate stdio --profile fast over real OS pipes.
 	t.Run("stdio_fast_profile_roundtrip", func(t *testing.T) {
 		cmd := exec.Command(bin, "stdio", "--profile", "fast", "--shell", "--no-telemetry", proj)
 		stdin, err := cmd.StdinPipe()
@@ -217,7 +217,7 @@ describe('authenticate', () => {
 		}
 	})
 
-	// 5. E2E: mcp-gate snapshot (--format text & --format agy-hook).
+	// 5. E2E: swarm-gate snapshot (--format text & --format agy-hook).
 	t.Run("snapshot_text_and_agy_hook", func(t *testing.T) {
 		cmd := exec.Command(bin, "snapshot", "--project", proj, "--format", "agy-hook")
 		out, err := cmd.CombinedOutput()
@@ -262,7 +262,7 @@ describe('authenticate', () => {
 		}
 	})
 
-	// 6. E2E: mcp-gate init agy --dest & init omp --print.
+	// 6. E2E: swarm-gate init agy --dest & init omp --print.
 	t.Run("init_agy_install_and_omp_print", func(t *testing.T) {
 		dest := filepath.Join(t.TempDir(), "agy-plugin")
 		cmd := exec.Command(bin, "init", "agy", "--dest", dest, "--profile", "fast")

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const meta = document.querySelector('meta[name="mcp-gate-admin"]');
+  const meta = document.querySelector('meta[name="swarm-gate-admin"]');
   const ADMIN = meta ? meta.content : '';
   let reveal = false;
   let realMcpUrl = '';
@@ -65,8 +65,8 @@
 
   function hdrs(json) {
     return json
-      ? { 'Content-Type': 'application/json', 'X-MCP-Gate-Admin': ADMIN }
-      : { 'X-MCP-Gate-Admin': ADMIN };
+      ? { 'Content-Type': 'application/json', 'X-Swarm-Gate-Admin': ADMIN }
+      : { 'X-Swarm-Gate-Admin': ADMIN };
   }
 
   function renderUrl() {

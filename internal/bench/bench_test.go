@@ -3,12 +3,12 @@ package bench
 import (
 	"context"
 	"encoding/json"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"swarm-gate/internal/security"
+	"swarm-gate/internal/server"
+	"swarm-gate/internal/tunnel"
 	"testing"
 )
 

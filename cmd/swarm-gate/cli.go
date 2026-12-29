@@ -3,9 +3,9 @@ package main
 import (
 	"fmt"
 	"io"
-	"mcp-gate/internal/config"
 	"strconv"
 	"strings"
+	"swarm-gate/internal/config"
 )
 
 type projectSpec struct {
@@ -35,17 +35,17 @@ type cliOptions struct {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, `mcp-gate v%s — local MCP bridge over HTTPS tunnel with web dashboard
+	fmt.Fprintf(w, `swarm-gate v%s — local MCP bridge over HTTPS tunnel with web dashboard
 
 Usage:
-  mcp-gate [command] [options] [project-dir]
-  mcp-gate [options] [project-dir]
-  mcp-gate [project-dir] [options]
+  swarm-gate [command] [options] [project-dir]
+  swarm-gate [options] [project-dir]
+  swarm-gate [project-dir] [options]
 
 Commands:
-  start [options] [dir]     Run mcp-gate detached in the background (logs to ~/.config/mcp-gate/mcp-gate.log)
-  stop                      Stop the background mcp-gate process
-  restart [options] [dir]   Stop and restart mcp-gate in the background
+  start [options] [dir]     Run swarm-gate detached in the background (logs to ~/.config/swarm-gate/swarm-gate.log)
+  stop                      Stop the background swarm-gate process
+  restart [options] [dir]   Stop and restart swarm-gate in the background
   status                    Show daemon status, PID, config, and workspaces
   logs [-f] [-n <count>]    Show or follow background log output (default: last 50 lines)
   stdio [options] [dir]     Run MCP server over stdin/stdout (default --profile fast for local agents like agy/omp)
@@ -71,12 +71,12 @@ Server options:
       --cf-tunnel <name>    Cloudflare Named Tunnel name/ID (requires --public-url)
       --no-open             Do not open the dashboard in a browser automatically
       --telemetry-file <path>
-                            JSONL telemetry log path (default: ~/.config/mcp-gate/telemetry.jsonl)
+                            JSONL telemetry log path (default: ~/.config/swarm-gate/telemetry.jsonl)
       --no-telemetry        Disable JSONL telemetry file logging
 
 Authentication options:
-  -t, --token <token>       Explicit master token (min 16 chars; overrides MCP_GATE_TOKEN)
-      --rotate-token        Generate and persist a new master token in ~/.config/mcp-gate/token
+  -t, --token <token>       Explicit master token (min 16 chars; overrides SWARM_GATE_TOKEN)
+      --rotate-token        Generate and persist a new master token in ~/.config/swarm-gate/token
 
 Security options:
       --read-only           Block all file writes and edits
@@ -90,29 +90,29 @@ General options:
   -h, --help                Show this help message and exit
 
 Environment variables:
-  MCP_GATE_TOKEN            Explicit master token
-  MCP_GATE_TUNNEL           Default tunnel mode (cloudflare | funnel | none)
-  MCP_GATE_PUBLIC_URL       Same as --public-url
-  MCP_GATE_CF_TUNNEL        Same as --cf-tunnel
-  MCP_GATE_FUNNEL_HOST      Override Tailscale Funnel DNS hostname
-  MCP_GATE_READ_ONLY=1      Same as --read-only
-  MCP_GATE_ENABLE_SHELL=1   Same as --enable-shell
-  MCP_GATE_ALLOW_RAW_SHELL=1
+  SWARM_GATE_TOKEN            Explicit master token
+  SWARM_GATE_TUNNEL           Default tunnel mode (cloudflare | funnel | none)
+  SWARM_GATE_PUBLIC_URL       Same as --public-url
+  SWARM_GATE_CF_TUNNEL        Same as --cf-tunnel
+  SWARM_GATE_FUNNEL_HOST      Override Tailscale Funnel DNS hostname
+  SWARM_GATE_READ_ONLY=1      Same as --read-only
+  SWARM_GATE_ENABLE_SHELL=1   Same as --enable-shell
+  SWARM_GATE_ALLOW_RAW_SHELL=1
                             Same as --allow-raw-shell
-  MCP_GATE_SKIP_JAIL=1      Same as --dangerously-skip-jail
-  MCP_GATE_TELEMETRY_FILE   Same as --telemetry-file
-  MCP_GATE_NO_TELEMETRY=1   Same as --no-telemetry
+  SWARM_GATE_SKIP_JAIL=1      Same as --dangerously-skip-jail
+  SWARM_GATE_TELEMETRY_FILE   Same as --telemetry-file
+  SWARM_GATE_NO_TELEMETRY=1   Same as --no-telemetry
 
 Examples:
-  mcp-gate ./my-project
-  mcp-gate start
-  mcp-gate logs -f
-  mcp-gate restart
-  mcp-gate --project api=./api --project web=./web
-  mcp-gate --no-tunnel --no-open -p 8080 ./my-project
-  mcp-gate ./my-project --tunnel cloudflare --enable-shell
-  mcp-gate --read-only --tunnel none
-  mcp-gate --rotate-token ./my-project
+  swarm-gate ./my-project
+  swarm-gate start
+  swarm-gate logs -f
+  swarm-gate restart
+  swarm-gate --project api=./api --project web=./web
+  swarm-gate --no-tunnel --no-open -p 8080 ./my-project
+  swarm-gate ./my-project --tunnel cloudflare --enable-shell
+  swarm-gate --read-only --tunnel none
+  swarm-gate --rotate-token ./my-project
 `, version)
 }
 
@@ -332,9 +332,9 @@ func parseCLIWithEnv(args []string, getenv func(string) string) (cliOptions, err
 	if opts.NoTelemetry && opts.TelemetryFile != "" {
 		return opts, fmt.Errorf("cannot combine --no-telemetry with --telemetry-file")
 	}
-	enableShell := opts.EnableShell || (getenv != nil && getenv("MCP_GATE_ENABLE_SHELL") == "1")
+	enableShell := opts.EnableShell || (getenv != nil && getenv("SWARM_GATE_ENABLE_SHELL") == "1")
 	if opts.AllowRawShell && !enableShell {
-		return opts, fmt.Errorf("--allow-raw-shell requires --enable-shell (or MCP_GATE_ENABLE_SHELL=1)")
+		return opts, fmt.Errorf("--allow-raw-shell requires --enable-shell (or SWARM_GATE_ENABLE_SHELL=1)")
 	}
 	if opts.CloudflareTunnel != "" {
 		if opts.TunnelMode != "" && opts.TunnelMode != "cloudflare" {
