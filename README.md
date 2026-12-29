@@ -161,4 +161,4 @@ GitHub Actions workflows are **manual-dispatch (`workflow_dispatch`)** to save m
 
 ## License
 
-See [`LICENSE`](LICENSE).
+**Source-Available Non-Commercial License** for `swarm-gate` additions/modifications (`Copyright (c) 2026 Ming2k8-Coder`). Original upstream portions from `ngxccc/mcp-gate` remain under the **MIT License**. See [`LICENSE`](LICENSE).

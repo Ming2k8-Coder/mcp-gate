@@ -1,3 +1,36 @@
+swarm-gate Source-Available Non-Commercial License
+Copyright (c) 2026 Ming2k8-Coder
+
+All original additions, modifications, and new components introduced in
+swarm-gate (excluding upstream MIT-licensed portions noted below) are licensed
+under the following source-available, non-commercial terms:
+
+1. Permitted Use:
+   You may view, download, build, run, and modify this Software solely for
+   personal, educational, research, or internal non-commercial purposes.
+
+2. Restrictions:
+   Without prior written permission from the Copyright Holder, you may NOT:
+   - Use the Software to offer a hosted, SaaS, managed, or commercial service.
+   - Sell, sublicense, rent, lease, or otherwise monetize the Software or
+     derivative works.
+   - Redistribute modified versions without clearly stating changes and
+     retaining this License and the upstream attribution notice below.
+
+3. No Warranty:
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+For commercial licensing inquiries, contact Ming2k8-Coder via GitHub.
+
+-------------------------------------------------------------------------------
+Upstream Attribution (Original Base: ngxccc/mcp-gate)
+-------------------------------------------------------------------------------
+
+Portions of this repository originally derived from ngxccc/mcp-gate remain
+under the MIT License:
+
 MIT License
 
 Copyright (c) 2026 ngxccc
