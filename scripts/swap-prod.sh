@@ -23,7 +23,7 @@ echo "[4/5] Smoke-check candidate (snapshot, stdio, cli board status)"
 "$CANDIDATE" snapshot --project "$TMP_PROJ" --format text >/dev/null
 printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"smoke","version":"1.0"}}}\n' \
   | "$CANDIDATE" stdio --profile fast --no-telemetry "$TMP_PROJ" | grep -q '"serverInfo"'
-SWARM_GATE_BOARD_DIR="$TMP_PROJ/board" "$CANDIDATE" cli --cwd "$TMP_PROJ" board '{"action":"status"}' >/dev/null
+SWARM_GATE_BOARD_DIR="$TMP_PROJ/board" "$CANDIDATE" cli --project "$TMP_PROJ" board '{"action":"status"}' >/dev/null
 
 echo "[5/5] Atomic swap -> $INSTALL_PATH"
 mkdir -p "$(dirname "$INSTALL_PATH")"
