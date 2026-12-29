@@ -31,15 +31,27 @@ func normalizeConvID(id string) string {
 	return "c_" + id
 }
 
-// SendGeminiMessage is the exported wrapper around sendGeminiMessage.
+// SendGeminiMessage is the exported wrapper around sendGeminiMessage starting at
+// the root of convID (empty responseID/choiceID). Use SendGeminiTurn to
+// continue an existing conversation turn with full context.
 func SendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, prompt string) (string, error) {
-	return sendGeminiMessage(ctx, client, baseURL, cookiePath, convID, prompt)
+	return sendGeminiTurn(ctx, client, baseURL, cookiePath, convID, "", "", prompt)
 }
 
-// sendGeminiMessage posts a prompt directly into a Gemini Web conversation via
+// SendGeminiTurn posts a prompt continuing from (convID, responseID, choiceID)
+// so Gemini Web preserves conversation history and active context.
+func SendGeminiTurn(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, responseID, choiceID, prompt string) (string, error) {
+	return sendGeminiTurn(ctx, client, baseURL, cookiePath, convID, responseID, choiceID, prompt)
+}
+
+func sendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, prompt string) (string, error) {
+	return sendGeminiTurn(ctx, client, baseURL, cookiePath, convID, "", "", prompt)
+}
+
+// sendGeminiTurn posts a prompt directly into a Gemini Web conversation via
 // StreamGenerate using the scoped cookie jar from loadCookieHeader.
 // Cookie values and XSRF tokens are never included in returned errors.
-func sendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, prompt string) (string, error) {
+func sendGeminiTurn(ctx context.Context, client *http.Client, baseURL, cookiePath, convID, responseID, choiceID, prompt string) (string, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return "", fmt.Errorf("prompt is required")
 	}
@@ -80,12 +92,14 @@ func sendGeminiMessage(ctx context.Context, client *http.Client, baseURL, cookie
 	atToken := extractWizField(htmlBytes, "SNlM0e")
 	blParam := extractWizField(htmlBytes, "cfb2h")
 
-	// Step 2: Build f.req targeting convID (e.g. c_9ca34848a82a95da).
+	// Step 2: Build f.req targeting (convID, responseID, choiceID).
 	cid := normalizeConvID(convID)
+	rid := strings.TrimSpace(responseID)
+	chid := strings.TrimSpace(choiceID)
 	inner := []any{
 		[]any{prompt, 0, nil, nil, nil, nil, 0},
 		[]any{"en"},
-		[]any{cid, "", ""},
+		[]any{cid, rid, chid},
 	}
 	innerJSON, err := json.Marshal(inner)
 	if err != nil {
@@ -149,5 +163,5 @@ func spawnGeminiAgent(ctx context.Context, client *http.Client, baseURL, cookieP
 	if note := strings.TrimSpace(taskNote); note != "" {
 		fmt.Fprintf(&b, "Task context: %s\n", note)
 	}
-	return sendGeminiMessage(ctx, client, baseURL, cookiePath, "", b.String())
+	return sendGeminiTurn(ctx, client, baseURL, cookiePath, "", "", "", b.String())
 }

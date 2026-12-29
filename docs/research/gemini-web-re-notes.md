@@ -50,6 +50,17 @@ Read-only findings verified live via Firefox DevTools MCP on `https://gemini.goo
 
 - GraphQL query: `gemini.google.com/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery`
 - GraphQL stream: `geminiweb-pa.clients6.google.com/v1/executeGraphqlStream`
+  - **Live capture (`2026-12-30`):** Modern Gemini Web chat turns on `Leader` use this WebChannel (`VER=8`) transport instead of `StreamGenerate`:
+    1. `POST` handshake with `Authorization: SAPISIDHASH`, `X-Goog-AuthUser`, `X-Goog-Api-Key`, `X-Server-Token`, `x-gemini-client-experiment-token`.
+    2. `GET` stream (`TYPE=xmlhttp`, `gsessionid`, `SID`, `RID=rpc`).
+    3. `POST` `req0___data__` JSON containing `sessionRequest.initialRequest.sessionStart.bard.requestTemplate` with:
+       - `requestedModeId` (e.g. `8c46e95b1a07cecc`)
+       - `requestedModeCategory` (`MODE_CATEGORY_FLASH_LITE`)
+       - `requestedThinkingLevel` (`THINKING_LEVEL_STANDARD`)
+       - `conversationContinuationIdentifiers`: `{ conversationId, fpHistoryVersion }`
+       - `clientTurnId`
+       - **`botguardResponse`** (anti-bot attestation token — key requirement for pure-Go parity)
+    4. `POST` disconnect: `{"sessionRequest":{"disconnect":{"reason":"USER_INITIATED_DISCONNECT"}}}`.
 - Realtime push channel: `signaler-pa.clients6.google.com/punctual/multi-watch/channel`
 - Custom MCP OAuth linking: `accountlinking-pa.clients6.google.com/$rpc/google.internal.identity.accountlinking.v1.AccountLinkingService/FinishOAuth`
   - Redirect query params observed: `custom_mcp_action=auth_complete`, `gal_service_id=user_bound_custom-mcp-...`, `canonical_resource_uri=<mcp-url>`
@@ -79,7 +90,10 @@ Observed on collapsible thinking/status blocks (`Leader`, `/app/9ca34848a82a95da
 - Collapsible header rendered as a `<button>` ending with `keyboard_arrow_down` wrapped in nested `<div>` containers (e.g. `"Xác nhận cổng MCP hiện chưa kết nối được. keyboard_arrow_down"`).
 - During initial load before full thread hydration, only 14 shell custom tags are present (including `<chat-loading-animation>`), so DOM probes should wait for `model-response` / `message-content` or inspect collapsible `<button>` headers directly.
 - Thinking steps share the exact selector `button[aria-expanded]` with `keyboard_arrow_down` / `keyboard_arrow_up` text (outside the sidebar).
-- Individual thinking/tool-call ticker entries use **`[data-testid="spark-thinking-step"]`** with **`data-step-type="TOOL_CALL"`** (MCP tool calls appear as `custom_mcp__<connectorHash>:<tool_name>`).
+- Thinking steps container: **`[data-testid="spark-thinking-steps-window"]`**.
+- Individual ticker entries inside that container use **`[data-testid="spark-thinking-step"]`** with **`data-step-type`** discriminating:
+  - **`data-step-type="THOUGHT"`** — human-readable thought/status summary `<span>` (e.g. `"Xây dựng các thành phần giao diện trên nhánh làm việc"`).
+  - **`data-step-type="TOOL_CALL"`** (`data-enter-animation="enter-ticker"`) — MCP tool calls formatted as `custom_mcp__<connectorHash>:<tool_name>`.
 - Live streaming state is indicated by an active `BUTTON` with text `stop`.
 - Clicking **`"Luôn cho phép"`** resumed streaming immediately (`hasStop: true`) **without firing a new distinct `batchexecute` RPC** in `performance.getEntriesByType('resource')` (only routine `ESY5D` / `MaZiqc` keep-alive polls appeared).
 

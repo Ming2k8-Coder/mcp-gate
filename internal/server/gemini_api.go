@@ -37,6 +37,8 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Agent      string `json:"agent"`
 		ConvID     string `json:"convId"`
+		ResponseID string `json:"responseId"`
+		ChoiceID   string `json:"choiceId"`
 		Prompt     string `json:"prompt"`
 		EndpointID string `json:"endpointId"`
 		CookiePath string `json:"cookiePath"`
@@ -46,6 +48,8 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	convID := strings.TrimSpace(req.ConvID)
+	responseID := strings.TrimSpace(req.ResponseID)
+	choiceID := strings.TrimSpace(req.ChoiceID)
 	endpointID := strings.TrimSpace(req.EndpointID)
 	var reg *tools.GeminiChatRegistry
 	if req.Agent != "" {
@@ -54,6 +58,12 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 			if slot, ok, err := reg.Get(req.Agent); err == nil && ok {
 				if convID == "" {
 					convID = slot.ConvID
+				}
+				if responseID == "" {
+					responseID = slot.ResponseID
+				}
+				if choiceID == "" {
+					choiceID = slot.ChoiceID
 				}
 				if endpointID == "" {
 					endpointID = slot.EndpointID
@@ -66,7 +76,7 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, errCode, map[string]any{"error": errMsg})
 		return
 	}
-	body, err := tools.SendGeminiMessage(r.Context(), nil, "https://gemini.google.com", cookiePath, convID, req.Prompt)
+	body, err := tools.SendGeminiTurn(r.Context(), nil, "https://gemini.google.com", cookiePath, convID, responseID, choiceID, req.Prompt)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
@@ -120,7 +130,7 @@ func (s *Server) handleGeminiBroadcast(w http.ResponseWriter, r *http.Request) {
 			if code != 0 {
 				return 0, errors.New(msg)
 			}
-			b, err := tools.SendGeminiMessage(ctx, nil, "https://gemini.google.com", cp, slot.ConvID, prompt)
+			b, err := tools.SendGeminiTurn(ctx, nil, "https://gemini.google.com", cp, slot.ConvID, slot.ResponseID, slot.ChoiceID, prompt)
 			if err != nil {
 				return 0, err
 			}
