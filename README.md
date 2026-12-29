@@ -127,6 +127,7 @@ Track everything on [`Ming2k8-Coder/swarm-gate/issues`](https://github.com/Ming2
 
 ## Documentation
 
+- [`docs/adr/0001-swarm-gate-architecture.md`](docs/adr/0001-swarm-gate-architecture.md) — Settled architecture decisions (hard-cut rename, SQLite FTS5 sidecar, scoped link defaults, smoke-swap gate, policies).
 - [`docs/swarm-architecture.md`](docs/swarm-architecture.md) — NAT identity, `board`, `worker_pool`, scoped links, Orchestra dashboard, Gemini Web helpers.
 - [`docs/research/gemini-web-re-notes.md`](docs/research/gemini-web-re-notes.md) — Verified Gemini Web RPC map (`VxUbXb`, `otAQ7b`, `MaZiqc`, `ESY5D`, `CNgdBe`, `L5adhe`) and DOM permission selectors.
 - [`docs/optional-deps.md`](docs/optional-deps.md) — Isolation policy keeping root `go.mod` at zero external dependencies.
