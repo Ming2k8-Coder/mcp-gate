@@ -114,11 +114,21 @@ func findBranchConflict(tasks []boardTask, branch, excludeTask string) string {
 		return ""
 	}
 	for _, t := range tasks {
-		if t.Status == "claimed" && t.Task != excludeTask && strings.TrimSpace(t.Branch) == b {
+		if t.Status == "claimed" && t.Task != excludeTask && strings.EqualFold(strings.TrimSpace(t.Branch), b) {
 			return t.Task
 		}
 	}
 	return ""
+}
+
+func countDoneTasks(tasks []boardTask) int {
+	n := 0
+	for _, t := range tasks {
+		if t.Status == "done" {
+			n++
+		}
+	}
+	return n
 }
 
 func buildBoardHealth(tasks []boardTask, staleMin int) map[string]any {
