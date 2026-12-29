@@ -219,6 +219,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAgentLinksRevoke(w, r)
 	case r.Method == http.MethodPost && path == "/api/gemini/send":
 		s.handleGeminiSend(w, r)
+	case r.Method == http.MethodGet && path == "/api/gemini/thinking":
+		s.handleGeminiThinkingGet(w, r)
+	case r.Method == http.MethodPost && path == "/api/gemini/thinking":
+		s.handleGeminiThinkingPost(w, r)
 	case r.Method == http.MethodPost && path == "/api/gemini/broadcast":
 		s.handleGeminiBroadcast(w, r)
 	case r.Method == http.MethodGet && path == "/api/gemini/pool":
