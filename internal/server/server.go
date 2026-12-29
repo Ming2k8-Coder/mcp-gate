@@ -129,6 +129,11 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.Method == http.MethodGet && path == "/healthz":
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	case r.Method == http.MethodGet && path == "/readyz":
+		snapReady := s.cfg.Snapshot()
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "workspaces": len(snapReady.Workspaces)})
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.ico":
 		serveIcon(w, r, "image/x-icon", dashboard.FaviconICO)
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.svg":
@@ -282,7 +287,9 @@ func isPublicPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/.well-known/oauth-authorization-server",
+	case "/healthz",
+		"/readyz",
+		"/.well-known/oauth-authorization-server",
 		"/.well-known/openid-configuration",
 		"/.well-known/oauth-protected-resource",
 		"/oauth/register",
