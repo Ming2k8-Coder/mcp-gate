@@ -76,7 +76,7 @@ func loadCookieHeader(path string) (string, error) {
 }
 
 // fetchGeminiUsageViaCookies queries baseURL/usage (to obtain the SNlM0e `at` token)
-// and POSTs to /_/BardChatUi/data/batchexecute?rpcids=MaZiqc using the full cookie jar.
+// and POSTs to /_/BardChatUi/data/batchexecute?rpcids=VxUbXb using the full cookie jar.
 // Never includes cookie values or tokens in returned errors.
 func fetchGeminiUsageViaCookies(ctx context.Context, client *http.Client, baseURL, cookiePath string) (string, error) {
 	if client == nil {
@@ -119,13 +119,13 @@ func fetchGeminiUsageViaCookies(ctx context.Context, client *http.Client, baseUR
 		atToken = string(m[1])
 	}
 
-	// Step 2: POST batchexecute?rpcids=MaZiqc
+	// Step 2: POST batchexecute?rpcids=VxUbXb
 	form := url.Values{}
-	form.Set("f.req", `[[["MaZiqc","[]",null,"generic"]]]`)
+	form.Set("f.req", `[[["VxUbXb","[]",null,"generic"]]]`)
 	if atToken != "" {
 		form.Set("at", atToken)
 	}
-	rpcURL := baseURL + "/_/BardChatUi/data/batchexecute?rpcids=MaZiqc"
+	rpcURL := baseURL + "/_/BardChatUi/data/batchexecute?rpcids=VxUbXb"
 	postReq, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
@@ -139,15 +139,36 @@ func fetchGeminiUsageViaCookies(ctx context.Context, client *http.Client, baseUR
 
 	postResp, err := client.Do(postReq)
 	if err != nil {
-		return "", fmt.Errorf("batchexecute MaZiqc failed: %w", err)
+		return "", fmt.Errorf("batchexecute VxUbXb failed: %w", err)
 	}
 	defer postResp.Body.Close()
 	rpcBody, err := io.ReadAll(io.LimitReader(postResp.Body, 1<<20))
 	if err != nil {
-		return "", fmt.Errorf("read MaZiqc body: %w", err)
+		return "", fmt.Errorf("read VxUbXb body: %w", err)
 	}
 	if postResp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("batchexecute MaZiqc returned HTTP %d", postResp.StatusCode)
+		return "", fmt.Errorf("batchexecute VxUbXb returned HTTP %d", postResp.StatusCode)
 	}
 	return string(rpcBody), nil
+}
+
+// FetchAndReportGeminiQuota fetches VxUbXb usage for endpointID and updates pool.
+// Never logs or returns cookie values.
+func FetchAndReportGeminiQuota(ctx context.Context, client *http.Client, baseURL string, pool *AccountPool, endpointID, cookiePath string, now time.Time) (int64, bool, error) {
+	body, err := fetchGeminiUsageViaCookies(ctx, client, baseURL, cookiePath)
+	if err != nil {
+		if pool != nil {
+			pool.ReportFailure(endpointID, 2*time.Minute, err.Error(), now)
+		}
+		return 0, false, err
+	}
+	refillUnix, exhausted := parseVxUbXbRefill(body)
+	if pool != nil {
+		if exhausted {
+			pool.ReportQuota(endpointID, 0, time.Unix(refillUnix, 0).UTC(), now)
+		} else {
+			pool.ReportQuota(endpointID, 100, time.Time{}, now)
+		}
+	}
+	return refillUnix, exhausted, nil
 }
