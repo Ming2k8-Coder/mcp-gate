@@ -411,11 +411,104 @@
     });
   }
 
+  async function loadGeminiAudit() {
+    const hBody = document.getElementById('swHandoffBody');
+    const aBody = document.getElementById('swAuditBody');
+    const hPill = document.getElementById('swHandoffPill');
+    const aPill = document.getElementById('swAuditPill');
+    if (!hBody && !aBody) return;
+    try {
+      const r = await fetch('/api/gemini/audit', { cache: 'no-store' });
+      const d = await r.json();
+      const handoffs = Array.isArray(d.handoffs) ? d.handoffs : [];
+      const audit = Array.isArray(d.audit) ? d.audit : [];
+      if (hPill) hPill.textContent = `${handoffs.length} handoffs`;
+      if (aPill) aPill.textContent = `${audit.length} traces`;
+      if (hBody) {
+        if (!handoffs.length) {
+          hBody.innerHTML = '<tr><td colspan="5" class="muted">No handoff checkpoints.</td></tr>';
+        } else {
+          hBody.innerHTML = handoffs.map((h) => {
+            const st = h.status === 'claimed'
+              ? '<span class="pill ok">claimed</span>'
+              : '<span class="pill warn">pending</span>';
+            const btn = h.status === 'claimed'
+              ? '-'
+              : `<button type="button" data-claim-task="${esc(h.taskId)}" data-claim-to="${esc(h.toAccount)}">Claim</button>`;
+            return `<tr><td><strong>${esc(h.taskId)}</strong></td><td>${esc(h.fromAccount || '-')} → ${esc(h.toAccount || '-')}</td><td>${esc(h.branch || '-')}</td><td>${st}</td><td>${btn}</td></tr>`;
+          }).join('');
+          hBody.querySelectorAll('button[data-claim-task]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const taskId = btn.getAttribute('data-claim-task');
+              const toAccount = btn.getAttribute('data-claim-to');
+              btn.disabled = true;
+              try {
+                await fetch('/api/gemini/handoff', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'claim', taskId, toAccount }),
+                });
+                loadGeminiAudit();
+              } catch (_) {
+                btn.disabled = false;
+              }
+            });
+          });
+        }
+      }
+      if (aBody) {
+        if (!audit.length) {
+          aBody.innerHTML = '<tr><td colspan="5" class="muted">No routing audit entries yet.</td></tr>';
+        } else {
+          const recent = audit.slice(-20).reverse();
+          aBody.innerHTML = recent.map((e) => (
+            `<tr><td>${esc(e.traceId || '-')}</td><td><strong>${esc(e.chosenAccount || '-')}</strong></td><td>${esc(e.tier || '-')}</td><td>${esc(e.fallbackDepth ?? 0)}</td><td class="muted">${esc(e.reason || '-')}</td></tr>`
+          )).join('');
+        }
+      }
+    } catch (err) {
+      if (aBody) aBody.innerHTML = `<tr><td colspan="5" class="muted">Audit fetch failed: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  const auditRefreshBtn = document.getElementById('swAuditRefreshBtn');
+  if (auditRefreshBtn) auditRefreshBtn.addEventListener('click', loadGeminiAudit);
+
+  const dispBtn = document.getElementById('gemDispatchDryRunBtn');
+  if (dispBtn) {
+    dispBtn.addEventListener('click', async () => {
+      const out = document.getElementById('gemDispatchOut');
+      const role = (document.getElementById('gemDispatchRole')?.value || '').trim();
+      const prompt = (document.getElementById('gemDispatchPrompt')?.value || '').trim() || 'health check';
+      if (out) out.textContent = `Running dry-run dispatch for role="${role || 'all'}"...`;
+      try {
+        const r = await fetch('/api/gemini/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role, prompt, dryRun: true, useCache: true, estimatedTokens: 100 }),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          if (out) out.textContent = `Dispatch blocked (${r.status}): ${d.error || d.reason || 'unknown'}`;
+        } else {
+          if (out) out.textContent = `Routed → ${d.endpointId} (${d.tier}, depth=${d.fallbackDepth ?? 0}, score=${d.score ?? 0})`;
+        }
+        loadGeminiAudit();
+      } catch (err) {
+        if (out) out.textContent = 'Dispatch error: ' + err.message;
+      }
+    });
+  }
+
   loadGeminiPool();
+  loadGeminiAudit();
 
   loadSwarm();
   setInterval(() => {
     const panel = document.getElementById('tab-swarm');
-    if (panel && panel.classList.contains('active')) loadSwarm();
+    if (panel && panel.classList.contains('active')) {
+      loadSwarm();
+      loadGeminiAudit();
+    }
   }, 5000);
 })();
