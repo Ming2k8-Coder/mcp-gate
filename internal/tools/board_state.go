@@ -10,20 +10,81 @@ import (
 	"time"
 )
 
+type boardEvidence struct {
+	CommitSHA   string `json:"commitSha,omitempty"`
+	CheckName   string `json:"checkName,omitempty"`
+	ExitCode    *int   `json:"exitCode,omitempty"`
+	OutputHash  string `json:"outputHash,omitempty"`
+	OutputBytes int64  `json:"outputBytes,omitempty"`
+	DiffStats   string `json:"diffStats,omitempty"`
+}
+
+func isHexRange(s string, minLen, maxLen int) bool {
+	if len(s) < minLen || len(s) > maxLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func validateBoardEvidence(ev *boardEvidence, strict bool) error {
+	if ev == nil {
+		if strict {
+			return fmt.Errorf("evidence is required when strict evidence linking is enabled (commitSha, checkName, exitCode=0, outputHash)")
+		}
+		return nil
+	}
+	sha := strings.TrimSpace(ev.CommitSHA)
+	if sha != "" && !isHexRange(sha, 7, 40) {
+		return fmt.Errorf("invalid evidence commitSha %q (expected 7-40 hex chars)", sha)
+	}
+	hash := strings.TrimSpace(strings.TrimPrefix(ev.OutputHash, "sha256:"))
+	if hash != "" && !isHexRange(hash, 8, 64) {
+		return fmt.Errorf("invalid evidence outputHash %q (expected 8-64 hex chars)", ev.OutputHash)
+	}
+	if ev.OutputBytes < 0 {
+		return fmt.Errorf("invalid evidence outputBytes %d (must be >= 0)", ev.OutputBytes)
+	}
+	if ev.ExitCode != nil && *ev.ExitCode != 0 {
+		return fmt.Errorf("evidence exitCode must be 0 for done task (got %d)", *ev.ExitCode)
+	}
+	if strict {
+		if sha == "" {
+			return fmt.Errorf("evidence commitSha is required")
+		}
+		if strings.TrimSpace(ev.CheckName) == "" {
+			return fmt.Errorf("evidence checkName is required")
+		}
+		if ev.ExitCode == nil {
+			return fmt.Errorf("evidence exitCode=0 is required")
+		}
+		if hash == "" {
+			return fmt.Errorf("evidence outputHash is required")
+		}
+	}
+	return nil
+}
+
 type boardTask struct {
-	Task      string `json:"task"`
-	Area      string `json:"area"`
-	Branch    string `json:"branch,omitempty"`
-	File      string `json:"file,omitempty"`
-	Note      string `json:"note,omitempty"`
-	Priority  int    `json:"priority"`
-	Status    string `json:"status"` // pending | claimed | done | failed
-	Agent     string `json:"agent,omitempty"`
-	PR        string `json:"pr,omitempty"`
-	Result    string `json:"result,omitempty"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
-	Heartbeat string `json:"heartbeatAt,omitempty"`
+	Task      string         `json:"task"`
+	Area      string         `json:"area"`
+	Branch    string         `json:"branch,omitempty"`
+	File      string         `json:"file,omitempty"`
+	Note      string         `json:"note,omitempty"`
+	Priority  int            `json:"priority"`
+	Status    string         `json:"status"` // pending | claimed | done | failed
+	Agent     string         `json:"agent,omitempty"`
+	PR        string         `json:"pr,omitempty"`
+	Result    string         `json:"result,omitempty"`
+	Evidence  *boardEvidence `json:"evidence,omitempty"`
+	CreatedAt string         `json:"createdAt"`
+	UpdatedAt string         `json:"updatedAt"`
+	Heartbeat string         `json:"heartbeatAt,omitempty"`
 }
 
 type boardEvent struct {
