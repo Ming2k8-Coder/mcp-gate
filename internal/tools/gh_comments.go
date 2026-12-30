@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	ghAgentHTMLRe   = regexp.MustCompile(`(?s)<!--\s*swarm-gate-agent:(\{.*?\})\s*-->`)
+	ghAgentHTMLRe   = regexp.MustCompile(`(?s)<!--\s*(?:swarm-gate|mcp-gate|alolite)-agent:(\{.*?\})\s*-->`)
 	ghAgentPrefixRe = regexp.MustCompile(`(?i)^\s*\*\*\[agent:([A-Za-z0-9_.-]+)\s*\|\s*([A-Za-z0-9_.-]+)\s*\|\s*([A-Za-z0-9_.-]+)\]\*\*\s*`)
 )
 
