@@ -83,20 +83,28 @@ func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (strin
 	out := strings.TrimSpace(stdout.String())
 	errOut := strings.TrimSpace(stderr.String())
 	if runErr != nil {
-		msg := errOut
-		if msg == "" {
-			msg = out
-		}
-		hint := gateBoardErrorHint(a.Args, msg)
-		if msg != "" {
-			return "", fmt.Errorf("gate-board failed: %w: %s%s", runErr, msg, hint)
-		}
-		return "", fmt.Errorf("gate-board failed: %w%s", runErr, hint)
+		return "", formatGateBoardError(runErr, a.Args, out, errOut)
 	}
 	if out == "" {
 		return errOut, nil
 	}
 	return out, nil
+}
+
+func formatGateBoardError(runErr error, subArgs []string, out, errOut string) error {
+	var parts []string
+	if errOut != "" {
+		parts = append(parts, errOut)
+	}
+	if out != "" && out != errOut {
+		parts = append(parts, truncateRunes(out, 2000))
+	}
+	msg := strings.Join(parts, "\n")
+	hint := gateBoardErrorHint(subArgs, msg)
+	if msg != "" {
+		return fmt.Errorf("gate-board failed: %w: %s%s", runErr, msg, hint)
+	}
+	return fmt.Errorf("gate-board failed: %w%s", runErr, hint)
 }
 
 func gateBoardErrorHint(subArgs []string, errMsg string) string {

@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +50,18 @@ func TestGateBoardErrorHint(t *testing.T) {
 	}
 	if got := gateBoardErrorHint([]string{"task", "close", "T-1"}, "ERR_TASK_PROOF_REQUIRED"); got != "" {
 		t.Fatalf("expected no flag hint for gate block error, got %q", got)
+	}
+}
+
+func TestFormatGateBoardErrorIncludesStdoutDetails(t *testing.T) {
+	err := formatGateBoardError(
+		errors.New("exit status 2"),
+		[]string{"task", "create"},
+		`{"ok":false,"lint":{"issues":[{"code":"SCOPE_OVERLAP","message":"scope overlaps T-123"}]}}`,
+		"error: task lint failed",
+	)
+	msg := err.Error()
+	if !strings.Contains(msg, "error: task lint failed") || !strings.Contains(msg, "SCOPE_OVERLAP") {
+		t.Fatalf("expected both stderr and stdout lint report in error, got:\n%s", msg)
 	}
 }
