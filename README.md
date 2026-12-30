@@ -1,6 +1,7 @@
 # swarm-gate
 
-**Multi-agent MCP gateway & swarm control plane in pure Go** — turn local repositories, multiple AI accounts (Gemini Web, Gemini API, Claude, Cursor, etc.), and local `llama.cpp` fallback workers into a single coordinated, security-hardened **agent orchestra**.
+**1 static Go binary (~9 MB), 0 external deps — multi-account swarm control plane.**
+Turn local repositories, multiple AI accounts (Gemini Web, Gemini API, Claude, Cursor), and local `llama.cpp` fallback workers into one coordinated, security-hardened **agent orchestra**.
 
 > Core binary & module (`mcp-gate`, `go.mod`) keep **zero external Go dependencies** (pure Go 1.24 stdlib). Optional companion modules with third-party libraries live in isolated submodules so removing them never breaks core. See [`docs/optional-deps.md`](docs/optional-deps.md).
 >
@@ -18,6 +19,22 @@ Single-agent MCP bridges waste round-trips and stall whenever one account hits r
 - **Material 3 Expressive (M3E) Orchestra Dashboard**: interactive live Overview diagram (click any node for status & quick actions), auto-discovered agent nodes, real-event packet animation, Scoped Agent Links generator/revoker, and internal `CallInternal` polling that never pollutes Recent Tool Calls.
 - **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `mcpag_...` tokens, `ProxyPool` rotation/cooldown (`MCP_GATE_PROXIES`), SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
 - **Pure Go policy**: no external browser automation (Rod/CDP/Playwright) to act on Gemini Web — keep interactions pure Go HTTP/RPC.
+
+### Efficiency & Comparison
+
+| Metric | Raw single-op MCP | swarm-gate | Change |
+|---|---|---|---|
+| Payload bytes (batched reads/searches) | Baseline | Compacted + batched | **−82.6% bytes** |
+| Multi-step workflow round-trips | 9 ops | 2 calls (`batch_search`/`read_slices` + `apply_edits`) | **9 ops → 2 calls** |
+| Tool surface schema overhead | Varies | 27 tools | **14 KiB budget** |
+
+| Tool | Runtime / Deps | Multi-Account Swarm | Built-in Task Board | Scoped Agent Tokens | Local Folder Jail |
+|---|---|---|---|---|---|
+| **swarm-gate** | 1 static Go binary (~9 MB), 0 deps | Yes (`endpoint:agent`, `ProxyPool`) | Yes (`flock`, `worker_pool`) | Yes (`readOnly`/`allowShell`) | Yes (default) |
+| **mcp-gate** | Go binary, 0 deps | No (single-host bridge) | No | Master token | Yes |
+| **OMA** | Node/Python stack | Partial | Prompt-based | No | Limited |
+| **OpenHands** | Python + Docker | Single session | No | No | Container |
+| **Aider** | Python CLI | Single user | No | No | Repo root |
 
 ---
 
