@@ -135,7 +135,7 @@ func (r *Registry) fileTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "read_file",
-			Description: "Read one UTF-8 file (default cap 8800 chars; pass startLine/endLine or use read_slices to batch).",
+			Description: "Read one UTF-8 file (cap 8800 B; use read_slices to batch).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -192,7 +192,7 @@ func (r *Registry) fileTools() []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"outlines":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "path (1-200), path:start-end, or path::Sym1,Sym2"},
+					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "path, path:s-e, or path::Sym"},
 					"slices": map[string]any{
 						"type": "array",
 						"items": map[string]any{

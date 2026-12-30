@@ -125,7 +125,7 @@ func (r *Registry) commitTools() []ToolDef {
 					"dryRun":   map[string]any{"type": "boolean"},
 					"commits": map[string]any{
 						"type":        "array",
-						"description": "Multi-commit split plan; each item accepts type, scope, breaking, summary, details, footers, files, hunks, dependencies.",
+						"description": "Split plan (same fields + dependencies).",
 						"items":       map[string]any{"type": "object"},
 					},
 				},
