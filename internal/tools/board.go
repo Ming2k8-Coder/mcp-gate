@@ -36,6 +36,7 @@ func (r *Registry) boardTools() []ToolDef {
 					"wait_sec":         map[string]any{"type": "integer"},
 					"stale_min":        map[string]any{"type": "integer"},
 					"requeue":          map[string]any{"type": "boolean"},
+					"auto_next":        map[string]any{"type": "boolean"},
 					"dry_run":          map[string]any{"type": "boolean"},
 					"limit":            map[string]any{"type": "integer"},
 					"require_evidence": map[string]any{"type": "boolean"},
@@ -68,6 +69,7 @@ func (r *Registry) boardTools() []ToolDef {
 					WaitSec         int            `json:"wait_sec"`
 					StaleMin        int            `json:"stale_min"`
 					Requeue         bool           `json:"requeue"`
+					AutoNext        bool           `json:"auto_next"`
 					DryRun          bool           `json:"dry_run"`
 					Limit           int            `json:"limit"`
 					RequireEvidence bool           `json:"require_evidence"`
@@ -106,8 +108,8 @@ func (r *Registry) boardTools() []ToolDef {
 					if waitSec < 0 {
 						waitSec = 0
 					}
-					if waitSec > 30 {
-						waitSec = 30
+					if waitSec > 60 {
+						waitSec = 60
 					}
 					deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 					area := strings.ToLower(strings.TrimSpace(a.Area))
@@ -458,11 +460,62 @@ func (r *Registry) boardTools() []ToolDef {
 								})
 							}
 						}
+						var nextTask *boardTask
+						if newStatus == "done" && a.AutoNext {
+							area := strings.ToLower(strings.TrimSpace(a.Area))
+							roleArea := inferBoardArea(agent)
+							if area == "" || area == "auto" || (area == "all" && roleArea != "all") {
+								area = roleArea
+							}
+							var candidates []int
+							for i, t := range st.Tasks {
+								if t.Status == "pending" && (area == "all" || strings.EqualFold(t.Area, area)) {
+									if findBranchConflict(st.Tasks, t.Branch, t.Task) != "" {
+										continue
+									}
+									candidates = append(candidates, i)
+								}
+							}
+							if len(candidates) > 0 {
+								sort.Slice(candidates, func(i, j int) bool {
+									ti, tj := st.Tasks[candidates[i]], st.Tasks[candidates[j]]
+									if ti.Priority != tj.Priority {
+										return ti.Priority < tj.Priority
+									}
+									return ti.CreatedAt < tj.CreatedAt
+								})
+								idx := candidates[0]
+								st.Tasks[idx].Status = "claimed"
+								st.Tasks[idx].Agent = agent
+								st.Tasks[idx].UpdatedAt = now
+								st.Tasks[idx].Heartbeat = now
+								room := st.Tasks[idx].Area
+								if room == "" {
+									room = "general"
+								}
+								st.Events = append(st.Events, boardEvent{
+									TS: now, Agent: agent, Room: room, Tag: "claim",
+									Msg: "AUTO-CLAIM " + st.Tasks[idx].Task,
+								})
+								nt := st.Tasks[idx]
+								nextTask = &nt
+							}
+						}
 						if err := saveBoardState(path, st); err != nil {
 							return err
 						}
-						out, _ := json.Marshal(updatedTask)
-						result = string(out)
+						if nextTask != nil {
+							b, _ := json.Marshal(updatedTask)
+							var resp map[string]any
+							_ = json.Unmarshal(b, &resp)
+							resp["next_task"] = nextTask
+							resp["loop_instruction"] = "Do NOT end your turn. Execute next_task immediately and call board done when finished."
+							out, _ := json.Marshal(resp)
+							result = string(out)
+						} else {
+							out, _ := json.Marshal(updatedTask)
+							result = string(out)
+						}
 						return nil
 
 					case "ping":

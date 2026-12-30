@@ -59,8 +59,22 @@ Read-only findings verified live via Firefox DevTools MCP on `https://gemini.goo
        - `requestedThinkingLevel` (`THINKING_LEVEL_STANDARD`)
        - `conversationContinuationIdentifiers`: `{ conversationId, fpHistoryVersion }`
        - `clientTurnId`
-       - **`botguardResponse`** (anti-bot attestation token — key requirement for pure-Go parity)
-    4. `POST` disconnect: `{"sessionRequest":{"disconnect":{"reason":"USER_INITIATED_DISCONNECT"}}}`.
+       - **`toolMentions`** (required to keep/trigger custom MCP tools in the turn):
+         ```json
+         [{"toolName":"custom_mcp__<connectorHash>","isBotMention":false,"appName":"MCP Gate"}]
+         ```
+       - **Task / Agent conversation spawn flags** (verified live `2026-12-31`, thread `739278948b6137e3`):
+         - `"isAgentChat": true`
+         - `"userSelectedFeatureMode": "FEATURE_MODE_REMY"`
+         - `"identifiers": {}` (for a brand-new conversation)
+       - `interactionMode`: `"BARD_INTERACTION_MODE_CLASSIC"`
+       - **`botguardResponse`** + `botguardSalt` (anti-bot attestation token — key requirement for pure-Go parity)
+    4. **Prompt dispatch (`ofs=1`):** sends a GraphQL subscription `start` frame with `operationName: "graphqlSubscriptionChatTransportSubscription"`, `persistedQueryId: "2/WlDwdNFhy/DgMRKj1eT1RjHBBNKQqOyl7NHSLhXlbuU="`, and `variablesJson`:
+       - `input.request`: same `requestTemplate` fields + `query.text` + `isAgentChat: true` + `userSelectedFeatureMode: "FEATURE_MODE_REMY"`
+       - `input.clientTurnId`: matches `clientTurnId` from `ofs=0`
+       - `isAgentDirectMessage: false`, `includeClientMutatingOps: false`, `includeTurnDebugInfo: false`, `includeDebugResponseProtos: false`
+       - **Follow-up turns** (`2026-12-31`, `c_739278948b6137e3`): replace `"identifiers": {}` with `"conversationContinuationIdentifiers": {"conversationId": "c_<id>"}` (`fpHistoryVersion` not required; `toolMentions` not required again after initial spawn).
+    5. `POST` disconnect: `{"sessionRequest":{"disconnect":{"reason":"USER_INITIATED_DISCONNECT"}}}`.
 - Realtime push channel: `signaler-pa.clients6.google.com/punctual/multi-watch/channel`
 - Custom MCP OAuth linking: `accountlinking-pa.clients6.google.com/$rpc/google.internal.identity.accountlinking.v1.AccountLinkingService/FinishOAuth`
   - Redirect query params observed: `custom_mcp_action=auth_complete`, `gal_service_id=user_bound_custom-mcp-...`, `canonical_resource_uri=<mcp-url>`
