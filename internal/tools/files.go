@@ -598,6 +598,10 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 		Verify     string      `json:"verify"`
 	}](raw)
 	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, ".overwrite") && strings.Contains(msg, "cannot unmarshal string") {
+			return "", fmt.Errorf("%w\ntip: \"overwrite\" is a boolean; use {\"path\":\"...\",\"create\":\"<content>\",\"overwrite\":true}", err)
+		}
 		return "", err
 	}
 	if len(a.Edits) == 0 {

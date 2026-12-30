@@ -337,3 +337,14 @@ func TestApplyHunksMultiMatchContextAndDeepDiffDiagnostic(t *testing.T) {
 		t.Fatalf("expected deep-diff diagnostic centered on L6, got:\n%s", msg)
 	}
 }
+
+func TestApplyEditsOverwriteStringTypeHint(t *testing.T) {
+	reg, _, _ := newTestRegistry(t)
+	_, err := reg.Call(context.Background(), "apply_edits", json.RawMessage(`{"edits":[{"path":"a.txt","overwrite":"hello"}]}`))
+	if err == nil {
+		t.Fatal("expected unmarshal error when overwrite is a string")
+	}
+	if !strings.Contains(err.Error(), `"overwrite" is a boolean`) {
+		t.Fatalf("expected overwrite boolean tip in error, got:\n%v", err)
+	}
+}

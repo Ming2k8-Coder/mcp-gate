@@ -101,6 +101,15 @@ func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (strin
 
 func gateBoardErrorHint(subArgs []string, errMsg string) string {
 	lower := strings.ToLower(errMsg)
+	if strings.Contains(lower, "unknown task subcommand") && (strings.Contains(lower, `"done"`) || strings.Contains(lower, `"complete"`)) {
+		return "\ntip: use [\"task\",\"close\",\"<task-id>\"] (or [\"task\",\"submit\",\"<task-id>\"] for audited tasks)"
+	}
+	if strings.Contains(lower, "usage: task proof") {
+		return "\ntip: task proof syntax is [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",\"<args...>\"]"
+	}
+	if strings.Contains(lower, "executable proof required") {
+		return "\ntip: pass --proof \"<cmd>\" when creating or record proof via [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",...] before closing"
+	}
 	if !strings.Contains(lower, "flag provided but not defined") && !strings.Contains(lower, "unknown command") {
 		return ""
 	}

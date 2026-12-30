@@ -37,6 +37,15 @@ func TestGateBoardErrorHint(t *testing.T) {
 	if h == "" {
 		t.Fatalf("expected hint for unknown flag, got empty string")
 	}
+	if got := gateBoardErrorHint([]string{"task", "done", "T-1"}, `error: unknown task subcommand "done"`); got == "" {
+		t.Fatalf("expected hint for unknown task subcommand done")
+	}
+	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, "error: usage: task proof [--no-cache] <task-id> -- <argv...>"); got == "" {
+		t.Fatalf("expected hint for task proof usage")
+	}
+	if got := gateBoardErrorHint([]string{"task", "create"}, "error: executable proof required for critical/high/perf/bug/security"); got == "" {
+		t.Fatalf("expected hint for executable proof required")
+	}
 	if got := gateBoardErrorHint([]string{"task", "close", "T-1"}, "ERR_TASK_PROOF_REQUIRED"); got != "" {
 		t.Fatalf("expected no flag hint for gate block error, got %q", got)
 	}

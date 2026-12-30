@@ -724,7 +724,7 @@ func (a *telemetryAggregator) addRecord(rec CallRecord) {
 			ta.policyErrors++
 		}
 	}
-	if rec.Tool == "execute_command" {
+	if rec.Tool == "execute_command" && rec.OK {
 		if pfx := extractCommandPrefix(rec.Detail); pfx != "" {
 			st, ok := a.cmdPrefixes[pfx]
 			if !ok {
@@ -732,9 +732,6 @@ func (a *telemetryAggregator) addRecord(rec CallRecord) {
 				a.cmdPrefixes[pfx] = st
 			}
 			st.Calls++
-			if !rec.OK {
-				st.Errors++
-			}
 		}
 	}
 	ta.reqBytes += int64(rec.RequestBytes)
@@ -900,9 +897,9 @@ func FormatTelemetrySummary(s TelemetrySummary) string {
 		}
 	}
 	if len(s.CommandPrefixes) > 0 {
-		b.WriteString("\nTop execute_command prefixes:\n")
+		b.WriteString("\nTop execute_command prefixes (ok calls):\n")
 		for _, cp := range s.CommandPrefixes {
-			fmt.Fprintf(&b, "  %-24s %6d calls (%d err)\n", truncateRunes(cp.Prefix, 24), cp.Calls, cp.Errors)
+			fmt.Fprintf(&b, "  %-24s %6d calls\n", truncateRunes(cp.Prefix, 24), cp.Calls)
 		}
 	}
 	return b.String()
@@ -917,6 +914,8 @@ func isPolicyErrorDetail(detail string) bool {
 	}
 	low := strings.ToLower(detail)
 	return strings.Contains(low, "blocked in allowlist") ||
+		strings.Contains(low, "not in allowlist") ||
+		strings.Contains(low, "executable proof required") ||
 		strings.Contains(low, "read-only mode") ||
 		strings.Contains(low, "not allowed") ||
 		strings.Contains(low, "outside workspace")
