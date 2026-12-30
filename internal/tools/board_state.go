@@ -146,6 +146,10 @@ func inferBoardRole(agent string) boardRoleSpec {
 		return boardRoleSpec{Role: "fe", Area: "ui", Room: "ui", Summary: "Frontend engineer: UI modules, checks, tests, and builds."}
 	case strings.HasPrefix(low, "be-"), strings.HasPrefix(low, "rs-"), strings.HasPrefix(low, "rust-"):
 		return boardRoleSpec{Role: "be", Area: "rust", Room: "rust", Summary: "Backend/Rust engineer: core crates and verification."}
+	case strings.HasPrefix(low, "go-"):
+		return boardRoleSpec{Role: "go", Area: "go", Room: "go", Summary: "Go engineer: server, tools, and unit tests."}
+	case strings.HasPrefix(low, "docs-"), strings.HasPrefix(low, "doc-"):
+		return boardRoleSpec{Role: "docs", Area: "docs", Room: "docs", Summary: "Documentation engineer: README, ADRs, and specs."}
 	case strings.HasPrefix(low, "qa-"), strings.HasPrefix(low, "ci-"):
 		return boardRoleSpec{Role: "qa", Area: "qa", Room: "ci", Summary: "CI & review fixer: watch open PRs for red CI or comments."}
 	case strings.HasPrefix(low, "rev-"), strings.HasPrefix(low, "review-"):

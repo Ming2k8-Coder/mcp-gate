@@ -46,6 +46,12 @@ func TestWorkerPoolLifecycle(t *testing.T) {
 	if !strings.Contains(resumed, `"idle"`) {
 		t.Fatalf("expected fe-1 idle after resume, got: %s", resumed)
 	}
+
+	// Status action should return total and per-status counts.
+	st := call(map[string]any{"action": "status"})
+	if !strings.Contains(st, `"total": 2`) || !strings.Contains(st, `"idle": 1`) || !strings.Contains(st, `"busy": 1`) {
+		t.Fatalf("unexpected worker_pool status: %s", st)
+	}
 }
 
 func TestPatchRollbackSnapshotAndApply(t *testing.T) {

@@ -209,6 +209,25 @@ func (r *Registry) workerPoolTools() []ToolDef {
 						result = string(out)
 						return nil
 
+					case "status":
+						if dirty {
+							if err := saveWorkerPool(path, st); err != nil {
+								return err
+							}
+						}
+						counts := map[string]int{"idle": 0, "busy": 0, "cooldown": 0, "paused": 0}
+						for _, w := range st.Workers {
+							counts[w.Status]++
+						}
+						out, _ := json.MarshalIndent(map[string]any{
+							"workspace": ws.Name,
+							"total":     len(st.Workers),
+							"counts":    counts,
+							"workers":   st.Workers,
+						}, "", "  ")
+						result = string(out)
+						return nil
+
 					case "list":
 						if dirty {
 							if err := saveWorkerPool(path, st); err != nil {

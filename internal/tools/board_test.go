@@ -125,3 +125,56 @@ func TestBoardHealthSkillsArchiveAndBranchConflict(t *testing.T) {
 		t.Fatalf("expected 1 archived task, got: %s", arch)
 	}
 }
+
+func TestBoardStrictRoutingPruneAndBranchLockCount(t *testing.T) {
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	reg, _, _ := newTestRegistry(t)
+	call := func(payload map[string]any) string {
+		t.Helper()
+		raw, _ := json.Marshal(payload)
+		out, err := reg.Call(context.Background(), "board", raw)
+		if err != nil {
+			t.Fatalf("board %v failed: %v", payload["action"], err)
+		}
+		return out
+	}
+
+	call(map[string]any{"action": "enqueue", "task": "go-t1", "area": "go", "branch": "feat/API", "priority": 1})
+	call(map[string]any{"action": "enqueue", "task": "go-t2", "area": "go", "branch": "feat/api", "priority": 2})
+	call(map[string]any{"action": "enqueue", "task": "doc-t1", "area": "docs", "priority": 1})
+
+	// Specialized fe-1 requesting area="all" must still route strictly to ui.
+	if empty := call(map[string]any{"action": "next", "agent": "fe-1", "area": "all", "wait_sec": 0}); !strings.Contains(empty, `"area":"ui"`) {
+		t.Fatalf("expected strict routing to ui for fe-1, got: %s", empty)
+	}
+
+	// go-1 claims go-t1; go-2 sees empty with branch_locked:1 due to case-insensitive match.
+	if p := call(map[string]any{"action": "next", "agent": "go-1", "wait_sec": 0}); !strings.Contains(p, `"go-t1"`) {
+		t.Fatalf("expected go-1 to claim go-t1, got: %s", p)
+	}
+	locked := call(map[string]any{"action": "next", "agent": "go-2", "wait_sec": 0})
+	if !strings.Contains(locked, `"branch_locked":1`) {
+		t.Fatalf("expected branch_locked:1 for go-2, got: %s", locked)
+	}
+
+	// docs-1 routes to docs.
+	if p := call(map[string]any{"action": "next", "agent": "docs-1", "wait_sec": 0}); !strings.Contains(p, `"doc-t1"`) {
+		t.Fatalf("expected docs-1 to claim doc-t1, got: %s", p)
+	}
+
+	// Done + prune-done (dry run then actual).
+	call(map[string]any{"action": "done", "agent": "go-1", "task": "go-t1"})
+	call(map[string]any{"action": "done", "agent": "docs-1", "task": "doc-t1"})
+	dry := call(map[string]any{"action": "prune-done", "dry_run": true})
+	if !strings.Contains(dry, `"pruned":2`) {
+		t.Fatalf("expected dry_run pruned:2, got: %s", dry)
+	}
+	pruned := call(map[string]any{"action": "prune-done"})
+	if !strings.Contains(pruned, `"pruned":2`) {
+		t.Fatalf("expected pruned:2, got: %s", pruned)
+	}
+	st := call(map[string]any{"action": "status"})
+	if !strings.Contains(st, `"done": 0`) {
+		t.Fatalf("expected 0 done tasks after prune-done, got: %s", st)
+	}
+}

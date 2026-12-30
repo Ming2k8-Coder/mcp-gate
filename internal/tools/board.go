@@ -93,13 +93,18 @@ func (r *Registry) boardTools() []ToolDef {
 						waitSec = 30
 					}
 					deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
-					area := strings.TrimSpace(a.Area)
+					area := strings.ToLower(strings.TrimSpace(a.Area))
+					roleArea := inferBoardArea(agent)
 					if area == "" || area == "auto" {
-						area = inferBoardArea(agent)
+						area = roleArea
+					} else if area == "all" && roleArea != "all" {
+						// Enforce strict role->area routing for specialized workers.
+						area = roleArea
 					}
 					for {
 						var picked boardTask
 						var found bool
+						var branchLocked int
 						if err := withBoardLock(path, func() error {
 							st, err := loadBoardState(path)
 							if err != nil {
@@ -107,8 +112,9 @@ func (r *Registry) boardTools() []ToolDef {
 							}
 							var candidates []int
 							for i, t := range st.Tasks {
-								if t.Status == "pending" && (area == "all" || t.Area == area) {
+								if t.Status == "pending" && (area == "all" || strings.EqualFold(t.Area, area)) {
 									if findBranchConflict(st.Tasks, t.Branch, t.Task) != "" {
+										branchLocked++
 										continue
 									}
 									candidates = append(candidates, i)
@@ -154,11 +160,15 @@ func (r *Registry) boardTools() []ToolDef {
 							return string(out), nil
 						}
 						if time.Now().After(deadline) {
-							out, _ := json.Marshal(map[string]any{
+							resp := map[string]any{
 								"status":     "empty",
 								"area":       area,
 								"waited_sec": waitSec,
-							})
+							}
+							if branchLocked > 0 {
+								resp["branch_locked"] = branchLocked
+							}
+							out, _ := json.Marshal(resp)
 							return string(out), nil
 						}
 						select {
@@ -284,6 +294,49 @@ func (r *Registry) boardTools() []ToolDef {
 						result = string(out)
 						return nil
 
+					case "prune-done", "prune_done":
+						keep := a.Keep
+						if keep < 0 {
+							keep = 0
+						}
+						doneTotal := countDoneTasks(st.Tasks)
+						wouldPrune := 0
+						if doneTotal > keep {
+							wouldPrune = doneTotal - keep
+						}
+						if a.DryRun {
+							out, _ := json.Marshal(map[string]any{
+								"pruned":  wouldPrune,
+								"kept":    keep,
+								"dry_run": true,
+								"archive": boardArchivePath(path),
+							})
+							result = string(out)
+							return nil
+						}
+						remaining, archivedCount, err := archiveDoneTasks(path, st.Tasks, keep)
+						if err != nil {
+							return err
+						}
+						if archivedCount > 0 {
+							st.Tasks = remaining
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "archive",
+								Msg: fmt.Sprintf("Pruned %d done tasks (kept %d)", archivedCount, keep),
+							})
+							if err := saveBoardState(path, st); err != nil {
+								return err
+							}
+						}
+						out, _ := json.Marshal(map[string]any{
+							"pruned":  archivedCount,
+							"kept":    keep,
+							"dry_run": false,
+							"archive": boardArchivePath(path),
+						})
+						result = string(out)
+						return nil
+
 					case "enqueue":
 						tid := sanitizeBoardName(a.Task)
 						if strings.TrimSpace(a.Task) == "" {
@@ -353,10 +406,20 @@ func (r *Registry) boardTools() []ToolDef {
 							TS: now, Agent: agent, Room: "general", Tag: newStatus,
 							Msg: strings.ToUpper(newStatus) + " " + tid + " " + a.Note,
 						})
+						updatedTask := st.Tasks[found]
+						if newStatus == "done" {
+							if remaining, archivedCount, archErr := archiveDoneTasks(path, st.Tasks, defaultKeepDone); archErr == nil && archivedCount > 0 {
+								st.Tasks = remaining
+								st.Events = append(st.Events, boardEvent{
+									TS: now, Agent: agent, Room: "general", Tag: "archive",
+									Msg: fmt.Sprintf("Auto-archived %d done tasks (kept %d)", archivedCount, defaultKeepDone),
+								})
+							}
+						}
 						if err := saveBoardState(path, st); err != nil {
 							return err
 						}
-						out, _ := json.Marshal(st.Tasks[found])
+						out, _ := json.Marshal(updatedTask)
 						result = string(out)
 						return nil
 
