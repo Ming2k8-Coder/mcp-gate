@@ -12,11 +12,11 @@
       "logicalOps": 9,
       "callsPer10Ops": 10,
       "totalReqBytes": 372,
-      "totalRespBytes": 15819,
+      "totalRespBytes": 14187,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 66,
-      "p95Us": 5873
+      "p50Us": 90,
+      "p95Us": 6384
     },
     {
       "id": "S1_explore_batched",
@@ -25,11 +25,11 @@
       "logicalOps": 9,
       "callsPer10Ops": 3.33,
       "totalReqBytes": 393,
-      "totalRespBytes": 10690,
+      "totalRespBytes": 10462,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 248,
-      "p95Us": 10680
+      "p50Us": 468,
+      "p95Us": 7219
     },
     {
       "id": "S1_explore_symbol",
@@ -38,11 +38,11 @@
       "logicalOps": 9,
       "callsPer10Ops": 2.22,
       "totalReqBytes": 218,
-      "totalRespBytes": 2755,
+      "totalRespBytes": 2695,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 444,
-      "p95Us": 715
+      "p50Us": 343,
+      "p95Us": 807
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 206,
-      "p95Us": 285
+      "p50Us": 128,
+      "p95Us": 291
     },
     {
       "id": "S2_refactor_batched",
@@ -67,8 +67,8 @@
       "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 511,
-      "p95Us": 850
+      "p50Us": 378,
+      "p95Us": 636
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 161,
-      "p95Us": 242
+      "p50Us": 126,
+      "p95Us": 191
     },
     {
       "id": "S3_large_payload",
@@ -90,11 +90,11 @@
       "logicalOps": 3,
       "callsPer10Ops": 10,
       "totalReqBytes": 142,
-      "totalRespBytes": 21872,
+      "totalRespBytes": 21771,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 650,
-      "p95Us": 5326
+      "p50Us": 360,
+      "p95Us": 2851
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 214084,
-      "p95Us": 218953
+      "p50Us": 162079,
+      "p95Us": 169487
     },
     {
       "id": "S4_checks_full",
@@ -119,63 +119,71 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 221229,
-      "p95Us": 226339
+      "p50Us": 158326,
+      "p95Us": 162666
     }
   ],
   "protocol": {
-    "toolsCount": 22,
-    "toolsListBytes": 10761,
-    "sampleCallWireBytes": 710,
-    "sampleCallBodyBytes": 591,
+    "toolsCount": 25,
+    "toolsListBytes": 11982,
+    "sampleCallWireBytes": 621,
+    "sampleCallBodyBytes": 502,
     "perToolSchemaBytes": [
       {
         "name": "git_commit",
-        "bytes": 1026
+        "bytes": 981
       },
       {
         "name": "batch_search",
-        "bytes": 941
+        "bytes": 901
       },
       {
         "name": "apply_edits",
-        "bytes": 914
+        "bytes": 855
       },
       {
         "name": "read_slices",
-        "bytes": 748
+        "bytes": 731
+      },
+      {
+        "name": "gh_pr",
+        "bytes": 642
       },
       {
         "name": "run_checks",
-        "bytes": 682
+        "bytes": 633
+      },
+      {
+        "name": "git_worktree",
+        "bytes": 527
       },
       {
         "name": "ast_edit",
-        "bytes": 589
+        "bytes": 526
       },
       {
         "name": "read_file",
-        "bytes": 497
+        "bytes": 504
       },
       {
-        "name": "git_commit_context",
-        "bytes": 472
+        "name": "gate_board",
+        "bytes": 445
       },
       {
         "name": "quick_outline",
-        "bytes": 471
+        "bytes": 443
       },
       {
-        "name": "manage_job",
-        "bytes": 455
+        "name": "git_commit_context",
+        "bytes": 432
       },
       {
         "name": "execute_command",
-        "bytes": 389
+        "bytes": 419
       },
       {
-        "name": "read_skill",
-        "bytes": 385
+        "name": "manage_job",
+        "bytes": 415
       },
       {
         "name": "move_file",
@@ -186,12 +194,16 @@
         "bytes": 368
       },
       {
-        "name": "probe_tools",
-        "bytes": 359
+        "name": "read_skill",
+        "bytes": 358
       },
       {
         "name": "git_diff",
         "bytes": 342
+      },
+      {
+        "name": "probe_tools",
+        "bytes": 335
       },
       {
         "name": "get_file_info",
@@ -207,7 +219,7 @@
       },
       {
         "name": "list_skills",
-        "bytes": 268
+        "bytes": 267
       },
       {
         "name": "fetch_url",
