@@ -57,6 +57,7 @@ type Persistent struct {
 	RecentProjects   []string          `json:"recentProjects,omitempty"`
 	Workspaces       map[string]string `json:"workspaces,omitempty"`
 	SkillsDirs       []string          `json:"skillsDirs,omitempty"`
+	AdminIPAllowlist []string          `json:"adminIpAllowlist,omitempty"`
 }
 
 // State holds runtime configuration protected by a mutex for live updates.
@@ -82,6 +83,7 @@ type State struct {
 	ProjectRoot      string
 	Workspaces       map[string]string
 	SkillsDirs       []string
+	AdminIPAllowlist []string
 	ReadOnly         bool
 	ShellEnabled     bool
 	LSPEnabled       bool
@@ -100,6 +102,7 @@ type Snapshot struct {
 	ProjectRoot      string
 	Workspaces       []Workspace
 	SkillsDirs       []string
+	AdminIPAllowlist []string
 	RecentProjects   []string
 	ReadOnly         bool
 	ShellEnabled     bool
@@ -175,6 +178,9 @@ func NewState(homeDir string) (*State, error) {
 	}
 	if len(p.RecentProjects) > 0 {
 		s.Recents = dedupeStrings(p.RecentProjects, 10)
+	}
+	if len(p.AdminIPAllowlist) > 0 {
+		s.AdminIPAllowlist = slices.Clone(p.AdminIPAllowlist)
 	}
 	for _, rawDir := range p.SkillsDirs {
 		if abs, err := resolveExistingDir(rawDir); err == nil {
@@ -282,6 +288,7 @@ func (s *State) Snapshot() Snapshot {
 		ProjectRoot:      s.ProjectRoot,
 		Workspaces:       sortedWorkspacesLocked(s.Workspaces),
 		SkillsDirs:       slices.Clone(s.SkillsDirs),
+		AdminIPAllowlist: slices.Clone(s.AdminIPAllowlist),
 		RecentProjects:   slices.Clone(s.Recents),
 		ReadOnly:         s.ReadOnly,
 		ShellEnabled:     s.ShellEnabled,
@@ -641,6 +648,13 @@ func (s *State) GetSkillsDirs() []string {
 	return slices.Clone(s.SkillsDirs)
 }
 
+func (s *State) SetAdminIPAllowlist(entries []string) {
+	s.mu.Lock()
+	s.AdminIPAllowlist = slices.Clone(entries)
+	s.mu.Unlock()
+	_ = s.savePersistent()
+}
+
 func (s *State) AddSkillsDir(p string) (string, error) {
 	abs, err := resolveExistingDir(p)
 	if err != nil {
@@ -712,6 +726,7 @@ func (s *State) savePersistent() error {
 		RecentProjects:   slices.Clone(s.Recents),
 		Workspaces:       wsCopy,
 		SkillsDirs:       slices.Clone(s.SkillsDirs),
+		AdminIPAllowlist: slices.Clone(s.AdminIPAllowlist),
 	}
 	s.mu.RUnlock()
 	data, err := json.MarshalIndent(p, "", "  ")

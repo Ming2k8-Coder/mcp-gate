@@ -115,9 +115,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
 		}
-		if strings.HasPrefix(path, "/api/") && !security.SafeEqual(r.Header.Get("X-Swarm-Gate-Admin"), s.cfg.AdminSecret) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
-			return
+		if strings.HasPrefix(path, "/api/") {
+			if len(snap.AdminIPAllowlist) > 0 {
+				allow, err := security.ParseIPAllowlist(snap.AdminIPAllowlist)
+				if err != nil || !allow.AllowRequest(r) {
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "IP not allowed"})
+					return
+				}
+			}
+			if !security.SafeEqual(r.Header.Get("X-Swarm-Gate-Admin"), s.cfg.AdminSecret) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+				return
+			}
 		}
 	} else if !isPublicPath(path) && !s.authorized(r, pathToken) {
 		if path == "/mcp" {
