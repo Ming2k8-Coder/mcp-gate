@@ -11,20 +11,22 @@ import (
 
 // AgentIdentity identifies an authenticated agent caller for scoped policy & audit attribution.
 type AgentIdentity struct {
-	ID         string `json:"id"`
-	Role       string `json:"role,omitempty"`
-	ReadOnly   bool   `json:"readOnly,omitempty"`
-	AllowShell bool   `json:"allowShell,omitempty"`
+	ID             string   `json:"id"`
+	Role           string   `json:"role,omitempty"`
+	ReadOnly       bool     `json:"readOnly,omitempty"`
+	AllowShell     bool     `json:"allowShell,omitempty"`
+	AllowedBundles []string `json:"allowedBundles,omitempty"`
 }
 
 // AgentTokenEntry stores a hashed per-agent token. Plaintext tokens are never persisted.
 type AgentTokenEntry struct {
-	ID         string `json:"id"`
-	Role       string `json:"role,omitempty"`
-	TokenHash  string `json:"tokenHash"`
-	ReadOnly   bool   `json:"readOnly,omitempty"`
-	AllowShell bool   `json:"allowShell,omitempty"`
-	CreatedAt  string `json:"createdAt"`
+	ID             string   `json:"id"`
+	Role           string   `json:"role,omitempty"`
+	TokenHash      string   `json:"tokenHash"`
+	ReadOnly       bool     `json:"readOnly,omitempty"`
+	AllowShell     bool     `json:"allowShell,omitempty"`
+	AllowedBundles []string `json:"allowedBundles,omitempty"`
+	CreatedAt      string   `json:"createdAt"`
 }
 
 type agentCtxKey struct{}
@@ -84,10 +86,11 @@ func VerifyAgentToken(entries []AgentTokenEntry, candidate string) (AgentIdentit
 		if e.TokenHash != "" && SafeEqual(candHash, e.TokenHash) {
 			matched = true
 			out = AgentIdentity{
-				ID:         e.ID,
-				Role:       e.Role,
-				ReadOnly:   e.ReadOnly,
-				AllowShell: e.AllowShell,
+				ID:             e.ID,
+				Role:           e.Role,
+				ReadOnly:       e.ReadOnly,
+				AllowShell:     e.AllowShell,
+				AllowedBundles: append([]string(nil), e.AllowedBundles...),
 			}
 		}
 	}
