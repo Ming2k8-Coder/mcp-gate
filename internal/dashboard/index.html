@@ -394,6 +394,35 @@
       </div>
 
       <div class="card">
+        <h3>
+          <span>Routing Audit &amp; Handoffs</span>
+          <span class="card-head-actions">
+            <button id="swAuditRefreshBtn" type="button">Refresh</button>
+            <span class="pill" id="swAuditPill">0 traces</span>
+            <span class="pill" id="swHandoffPill">0 handoffs</span>
+          </span>
+        </h3>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="gemDispatchRole" placeholder="Role (e.g. go, ui)" style="max-width:150px" value="go">
+          <input type="text" id="gemDispatchPrompt" placeholder="Dry-run prompt...">
+          <button id="gemDispatchDryRunBtn" type="button">Dry-Run Dispatch</button>
+        </div>
+        <div id="gemDispatchOut" class="muted" style="margin-bottom:8px"></div>
+        <div class="table-wrap" style="margin-bottom:10px">
+          <table>
+            <thead><tr><th>Task</th><th>From → To</th><th>Branch</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="swHandoffBody"><tr><td colspan="5" class="muted">No handoff checkpoints.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Trace</th><th>Account</th><th>Tier</th><th>Depth</th><th>Reason</th></tr></thead>
+            <tbody id="swAuditBody"><tr><td colspan="5" class="muted">No routing audit entries yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <h3><span>Send / Spawn / Standup Broadcast (Gemini Web)</span></h3>
         <div class="row">
           <input type="text" id="gemConvIdInput" placeholder="Conv ID or agent (e.g. fe-1)" style="max-width:230px">
