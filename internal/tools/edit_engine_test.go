@@ -310,6 +310,9 @@ func TestApplyHunksMultiMatchContextAndDeepDiffDiagnostic(t *testing.T) {
 	if !strings.Contains(err.Error(), `after "func alpha() error {"`) || !strings.Contains(err.Error(), `after "func beta() error {"`) {
 		t.Fatalf("expected enclosing context in multi-match error, got:\n%v", err)
 	}
+	if !strings.Contains(err.Error(), "startLine=2, endLine=2") || !strings.Contains(err.Error(), "startLine=6, endLine=6") {
+		t.Fatalf("expected exact startLine/endLine hints in multi-match error, got:\n%v", err)
+	}
 
 	// 2. Deep multi-line mismatch pinpoints the exact diverging line instead of stopping at line 3.
 	deep := strings.Join([]string{

@@ -402,7 +402,7 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 		t.Fatalf("unexpected SkillInstructions:\n%s", inst)
 	}
 
-	// Registry.List dynamically populates read_skill.name enum with discovered skills.
+	// Registry.List summarizes skill count in read_skill description without bloating schema with enum.
 	var foundReadSkill bool
 	for _, tm := range reg.List() {
 		if tm.Name != "read_skill" {
@@ -414,9 +414,8 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 		}
 		props, _ := tm.InputSchema["properties"].(map[string]any)
 		nameProp, _ := props["name"].(map[string]any)
-		enumVals, _ := nameProp["enum"].([]string)
-		if len(enumVals) != 2 {
-			t.Fatalf("expected 2 enum skill names on read_skill, got %+v", enumVals)
+		if _, hasEnum := nameProp["enum"]; hasEnum {
+			t.Fatalf("expected read_skill.name schema to omit bloated enum, got %+v", nameProp["enum"])
 		}
 	}
 	if !foundReadSkill {
@@ -492,9 +491,8 @@ func TestSkillInvocationClassificationAndRouter(t *testing.T) {
 		}
 		props, _ := tm.InputSchema["properties"].(map[string]any)
 		nameProp, _ := props["name"].(map[string]any)
-		enumVals, _ := nameProp["enum"].([]string)
-		if len(enumVals) != 3 {
-			t.Fatalf("expected all 3 skills in read_skill enum, got %+v", enumVals)
+		if _, hasEnum := nameProp["enum"]; hasEnum {
+			t.Fatalf("expected read_skill.name schema to omit bloated enum, got %+v", nameProp["enum"])
 		}
 	}
 	if out, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"retro"}`)); err != nil || !strings.Contains(out, "# Retro") {

@@ -345,3 +345,27 @@ func benchmarkRegistryCall(b *testing.B, withLog bool) {
 		}
 	})
 }
+
+func TestTelemetryPolicyErrorAndCommandPrefixGrouping(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"ts":"2026-12-30T01:00:00Z","tool":"execute_command","ok":true,"us":500,"detail":"go test ./internal/tools/..."}`,
+		`{"ts":"2026-12-30T01:01:00Z","tool":"execute_command","ok":true,"us":600,"detail":"go test ./..."}`,
+		`{"ts":"2026-12-30T01:02:00Z","tool":"execute_command","ok":false,"us":100,"detail":"blocked in allowlist mode"}`,
+		`{"ts":"2026-12-30T01:03:00Z","tool":"gate_board","ok":false,"us":200,"detail":"ERR_TASK_PROOF_REQUIRED: code task requires fresh proof"}`,
+		`{"ts":"2026-12-30T01:04:00Z","tool":"gate_board","ok":false,"us":200,"detail":"flag provided but not defined: -priority"}`,
+	}, "\n")
+	sum, err := SummarizeTelemetryReader(strings.NewReader(lines))
+	if err != nil {
+		t.Fatalf("SummarizeTelemetryReader: %v", err)
+	}
+	if sum.TotalErrors != 3 || sum.TotalPolicyErrors != 2 {
+		t.Fatalf("expected 3 total errors / 2 policy errors, got %d / %d", sum.TotalErrors, sum.TotalPolicyErrors)
+	}
+	if len(sum.CommandPrefixes) == 0 || sum.CommandPrefixes[0].Prefix != "go test" || sum.CommandPrefixes[0].Calls != 2 {
+		t.Fatalf("unexpected command prefixes: %+v", sum.CommandPrefixes)
+	}
+	out := FormatTelemetrySummary(sum)
+	if !strings.Contains(out, "policy/gate blocks") || !strings.Contains(out, "Top execute_command prefixes:") {
+		t.Fatalf("expected formatted summary to include policy/prefix sections, got:\n%s", out)
+	}
+}

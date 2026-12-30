@@ -31,3 +31,13 @@ func TestBuildGateBoardArgs(t *testing.T) {
 		t.Fatal("expected error for NUL byte")
 	}
 }
+
+func TestGateBoardErrorHint(t *testing.T) {
+	h := gateBoardErrorHint([]string{"task", "create", "--priority", "1"}, "flag provided but not defined: -priority")
+	if h == "" {
+		t.Fatalf("expected hint for unknown flag, got empty string")
+	}
+	if got := gateBoardErrorHint([]string{"task", "close", "T-1"}, "ERR_TASK_PROOF_REQUIRED"); got != "" {
+		t.Fatalf("expected no flag hint for gate block error, got %q", got)
+	}
+}

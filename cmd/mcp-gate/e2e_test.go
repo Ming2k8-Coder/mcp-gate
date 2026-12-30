@@ -221,14 +221,6 @@ describe('authenticate', () => {
 			t.Fatalf("unmarshal tools/list: %v", err)
 		}
 		expectedFastTools := 7
-		if _, err := exec.LookPath("ast-grep"); err == nil {
-			expectedFastTools = 8
-		} else if sgPath, err := exec.LookPath("sg"); err == nil {
-			if out, verr := exec.Command(sgPath, "--version").CombinedOutput(); verr == nil &&
-				strings.Contains(strings.ToLower(string(out)), "ast-grep") {
-				expectedFastTools = 8
-			}
-		}
 		if len(listResp.Result.Tools) != expectedFastTools {
 			t.Fatalf("expected %d fast-profile tools, got %d (raw=%s)", expectedFastTools, len(listResp.Result.Tools), listLine)
 		}

@@ -59,17 +59,14 @@ func formatLines(text string, startLine, endLine int) (string, int, int, int) {
 	var b strings.Builder
 	est := 0
 	for i := startLine; i <= endLine; i++ {
-		est += len(lines[i-1]) + 8
+		est += len(lines[i-1]) + 5
 	}
 	b.Grow(est)
 	var numBuf [20]byte
 	for i := startLine; i <= endLine; i++ {
 		num := strconv.AppendInt(numBuf[:0], int64(i), 10)
-		for pad := len(num); pad < 4; pad++ {
-			b.WriteByte(' ')
-		}
 		b.Write(num)
-		b.WriteString(" | ")
+		b.WriteByte('|')
 		b.WriteString(lines[i-1])
 		if i < endLine {
 			b.WriteByte('\n')
@@ -138,7 +135,7 @@ func (r *Registry) fileTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "read_file",
-			Description: "Read one UTF-8 file (use read_slices to batch).",
+			Description: "Read one UTF-8 file (default cap 8800 chars; pass startLine/endLine or use read_slices to batch).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -184,6 +181,7 @@ func (r *Registry) fileTools() []ToolDef {
 					spill:        a.Spill,
 					spillTag:     "read_file",
 					recoveryHint: "pass startLine/endLine, maxChars, or spill:true",
+					hintFn:       readFileNextRangeHint,
 				}), nil
 			},
 		},
@@ -300,20 +298,35 @@ func (r *Registry) fileTools() []ToolDef {
 					}
 					all = append(all, reqSlice{path: p, ranges: ranges})
 				}
+				type resolvedReq struct {
+					abs    string
+					rel    string
+					ranges [][2]int
+				}
+				byPath := make(map[string]int, len(all))
+				merged := make([]resolvedReq, 0, len(all))
 				for _, s := range all {
 					abs, rel, err := r.resolve(ctx, s.path)
 					if err != nil {
 						fmt.Fprintf(&b, "### Slice: %s\n[error] %s\n\n", s.path, err.Error())
 						continue
 					}
-					text, err := readTextFile(abs)
+					if idx, ok := byPath[abs]; ok {
+						merged[idx].ranges = append(merged[idx].ranges, s.ranges...)
+					} else {
+						byPath[abs] = len(merged)
+						merged = append(merged, resolvedReq{abs: abs, rel: rel, ranges: append([][2]int(nil), s.ranges...)})
+					}
+				}
+				for _, s := range merged {
+					text, err := readTextFile(s.abs)
 					if err != nil {
-						fmt.Fprintf(&b, "### Slice: %s\n[error] %s\n\n", rel, err.Error())
+						fmt.Fprintf(&b, "### Slice: %s\n[error] %s\n\n", s.rel, err.Error())
 						continue
 					}
-					for _, rg := range s.ranges {
+					for _, rg := range mergeLineRanges(s.ranges) {
 						body, st, en, total := formatLines(text, rg[0], rg[1])
-						fmt.Fprintf(&b, "### %s:%d-%d (of %d)\n%s\n\n", rel, st, en, total, body)
+						fmt.Fprintf(&b, "### %s:%d-%d (of %d)\n%s\n\n", s.rel, st, en, total, body)
 					}
 				}
 				out := strings.TrimSpace(b.String())
@@ -747,6 +760,86 @@ func buildCompactDiff(rel, before, after string, existed bool, ctxLines int) str
 	return buildMultiHunkDiff(rel, before, after, existed, ctxLines)
 }
 
+func parseFormattedLineNum(line string) int {
+	bar := strings.IndexByte(line, '|')
+	if bar <= 0 {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(line[:bar]))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func mergeLineRanges(ranges [][2]int) [][2]int {
+	if len(ranges) <= 1 {
+		return ranges
+	}
+	cp := make([][2]int, len(ranges))
+	copy(cp, ranges)
+	// Insertion sort preserves deterministic order for small range slices without extra imports.
+	for i := 1; i < len(cp); i++ {
+		cur := cp[i]
+		j := i - 1
+		for j >= 0 && (cp[j][0] > cur[0] || (cp[j][0] == cur[0] && cp[j][1] > cur[1])) {
+			cp[j+1] = cp[j]
+			j--
+		}
+		cp[j+1] = cur
+	}
+	out := make([][2]int, 0, len(cp))
+	for _, rg := range cp {
+		if len(out) == 0 {
+			out = append(out, rg)
+			continue
+		}
+		last := &out[len(out)-1]
+		// Only merge bounded positive ranges that overlap or touch.
+		if last[0] > 0 && last[1] > 0 && rg[0] > 0 && rg[1] > 0 && rg[0] <= last[1]+1 {
+			if rg[1] > last[1] {
+				last[1] = rg[1]
+			}
+			continue
+		}
+		out = append(out, rg)
+	}
+	return out
+}
+
+// readFileNextRangeHint inspects the kept prefix of a truncated read_file response
+// and emits exact startLine/endLine continuation coordinates.
+func readFileNextRangeHint(kept string) string {
+	lines := strings.Split(strings.TrimRight(kept, "\n"), "\n")
+	if len(lines) == 0 || !strings.HasPrefix(lines[0], "File: ") {
+		return ""
+	}
+	// Expect: "File: <path> (lines <start>-<end> of <total>)"
+	open := strings.LastIndex(lines[0], "(lines ")
+	if open < 0 {
+		return ""
+	}
+	spec := strings.TrimSuffix(lines[0][open+len("(lines "):], ")")
+	rangePart, _, ok := strings.Cut(spec, " of ")
+	if !ok {
+		return ""
+	}
+	_, endStr, ok := strings.Cut(rangePart, "-")
+	if !ok {
+		return ""
+	}
+	endNum, err := strconv.Atoi(strings.TrimSpace(endStr))
+	if err != nil || endNum <= 0 {
+		return ""
+	}
+	for i := len(lines) - 1; i >= 1; i-- {
+		if n := parseFormattedLineNum(lines[i]); n > 0 && n < endNum {
+			return fmt.Sprintf("next: startLine=%d, endLine=%d (or use read_slices / spill:true)", n+1, endNum)
+		}
+	}
+	return ""
+}
+
 // readSlicesNextRangeHint inspects the kept prefix of a truncated read_slices
 // response and returns an exact continuation range (e.g. "next: a.go:121-400")
 // when cut inside a numbered line-range section.
@@ -778,10 +871,8 @@ func readSlicesNextRangeHint(kept string) string {
 			return fmt.Sprintf("next: %s:%d-%d or pass spill:true", path, lastLineNum+1, endNum)
 		}
 		if lastLineNum == 0 {
-			if bar := strings.Index(line, " | "); bar > 0 {
-				if n, err := strconv.Atoi(strings.TrimSpace(line[:bar])); err == nil && n > 0 {
-					lastLineNum = n
-				}
+			if n := parseFormattedLineNum(line); n > 0 {
+				lastLineNum = n
 			}
 		}
 	}

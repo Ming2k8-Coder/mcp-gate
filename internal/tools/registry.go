@@ -192,7 +192,6 @@ var FastProfileTools = []string{
 	"read_slices",
 	"quick_outline",
 	"apply_edits",
-	"ast_edit",
 	"run_checks",
 	"git_commit_context",
 	"git_commit",
@@ -399,26 +398,9 @@ func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (
 	default:
 		desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
 	}
-	if len(names) > 128 {
-		return base, desc
-	}
-	schema := maps.Clone(base)
-	if schema == nil {
-		schema = map[string]any{"type": "object"}
-	}
-	var props map[string]any
-	if existing, ok := schema["properties"].(map[string]any); ok {
-		props = maps.Clone(existing)
-	} else {
-		props = make(map[string]any)
-	}
-	nameProp := map[string]any{
-		"type": "string",
-		"enum": names,
-	}
-	props["name"] = nameProp
-	schema["properties"] = props
-	return schema, desc
+	// Do not inline all skill names as a JSON Schema enum (saves ~1-2 KB per tools/list);
+	// server-side read_skill validation still checks names and returns available hints.
+	return base, desc
 }
 
 func withWorkspaceSchema(base map[string]any, desc string, required bool) map[string]any {

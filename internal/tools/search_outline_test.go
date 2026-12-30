@@ -282,3 +282,22 @@ func TestAllowAnyCwdDynamicResolution(t *testing.T) {
 		t.Fatalf("expected hello.go:3 in output2, got:\n%s", out2)
 	}
 }
+
+func TestFairShareSectionsPreventsStarvation(t *testing.T) {
+	noisy := "### [1] text \"a\"\n" + strings.Repeat("match line 0123456789abcdef\n", 400) // >11 KB
+	small := "### [2] text \"b\"\nfile.go:10: exact hit"
+	got := fairShareSections([]string{noisy, small}, 4000, 1200)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 sections, got %d", len(got))
+	}
+	if got[1] != small {
+		t.Fatalf("expected small section to remain intact, got:\n%s", got[1])
+	}
+	if !strings.Contains(got[0], "truncated for fair batch share") {
+		t.Fatalf("expected noisy section to be truncated fairly, got len=%d", len(got[0]))
+	}
+	joined := strings.Join(got, "\n\n")
+	if len(joined) > 4000 {
+		t.Fatalf("joined len %d exceeds budget 4000", len(joined))
+	}
+}

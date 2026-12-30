@@ -407,7 +407,17 @@ func (r *Registry) shellTools() []ToolDef {
 				if out == "" {
 					out = "(no output)"
 				}
-				return applyInlineBudget(ctx, r, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), budgetOpts{
+				header := fmt.Sprintf("Exit code: %d (%dms)\n\n", res.ExitCode, res.MS)
+				full := header + out
+				if res.ExitCode != 0 && !a.Spill && len(full) > budget {
+					avail := budget - len(header) - 96
+					if avail >= 256 {
+						if extracted, ok := extractFailureLines(out, avail); ok {
+							full = header + extracted
+						}
+					}
+				}
+				return applyInlineBudget(ctx, r, full, budgetOpts{
 					maxBytes:     budget,
 					headTail:     true,
 					headRatio:    0.25,
@@ -486,6 +496,7 @@ func (r *Registry) shellTools() []ToolDef {
 					header    string
 					body      string
 					needsBody bool
+					failed    bool
 				}
 				outcomes := make([]checkOutcome, len(a.Commands))
 				var wg sync.WaitGroup
@@ -524,6 +535,7 @@ func (r *Registry) shellTools() []ToolDef {
 							header:    fmt.Sprintf("%s %s (%dms)", label, name, res.MS),
 							body:      body,
 							needsBody: true,
+							failed:    res.ExitCode != 0,
 						}
 					}(i, c.Name, c.Command, c.TimeoutSec)
 				}
@@ -543,7 +555,7 @@ func (r *Registry) shellTools() []ToolDef {
 				}
 				fullJoined := strings.Join(fullParts, "\n\n")
 				results := fullParts
-				if verboseCount > 0 && len(fullJoined) > budget {
+				if verboseCount > 0 && !a.Spill && len(fullJoined) > budget {
 					avail := budget - usedHeader
 					perBody := avail / verboseCount
 					if perBody < 600 {
@@ -554,6 +566,12 @@ func (r *Registry) shellTools() []ToolDef {
 						if !o.needsBody {
 							results[i] = o.header
 							continue
+						}
+						if o.failed && len(o.body) > perBody {
+							if extracted, ok := extractFailureLines(o.body, perBody); ok {
+								results[i] = o.header + "\n" + extracted
+								continue
+							}
 						}
 						results[i] = o.header + "\n" + foldHeadTailCtx(ctx, o.body, perBody, 0.25)
 					}
@@ -745,4 +763,127 @@ func probeVersion(ctx context.Context, binPath, name string) string {
 		line = line[:nl]
 	}
 	return truncateRunes(line, 100)
+}
+
+// extractFailureLines pulls diagnostic/failure lines (with +/-1 line context)
+// out of a large failing command output so tests/linters/compilers surface the
+// actual errors instead of losing them in the middle of head/tail truncation.
+// Returns ("", false) when no diagnostic lines are detected so callers can
+// fall back to generic head/tail folding.
+func extractFailureLines(body string, maxBytes int) (string, bool) {
+	if maxBytes < 200 || len(body) <= maxBytes {
+		return "", false
+	}
+	lines := strings.Split(body, "\n")
+	keep := make([]bool, len(lines))
+	matched := 0
+	for i, line := range lines {
+		if !isDiagnosticLine(line) {
+			continue
+		}
+		matched++
+		if i > 0 {
+			keep[i-1] = true
+		}
+		keep[i] = true
+		if i+1 < len(lines) {
+			keep[i+1] = true
+		}
+	}
+	if matched == 0 {
+		return "", false
+	}
+
+	const footer = "\n[extracted failure lines; pass maxChars or spill:true for full output]"
+	limit := maxBytes - len(footer)
+	if limit < 128 {
+		return "", false
+	}
+
+	var b strings.Builder
+	b.Grow(limit + len(footer))
+	prevKept := -1
+	wrote := 0
+	for i, line := range lines {
+		if !keep[i] {
+			continue
+		}
+		sep := ""
+		if wrote > 0 {
+			if prevKept >= 0 && i > prevKept+1 {
+				sep = "\n...\n"
+			} else {
+				sep = "\n"
+			}
+		}
+		if b.Len()+len(sep)+len(line) > limit {
+			if wrote == 0 {
+				b.WriteString(truncateRunes(line, limit))
+				wrote++
+			}
+			break
+		}
+		b.WriteString(sep)
+		b.WriteString(line)
+		prevKept = i
+		wrote++
+	}
+	if wrote == 0 {
+		return "", false
+	}
+	b.WriteString(footer)
+	return b.String(), true
+}
+
+func isDiagnosticLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return false
+	}
+	for _, prefix := range []string{
+		"--- FAIL:",
+		"FAIL\t",
+		"FAIL ",
+		"fatal error:",
+		"Error:",
+		"ERROR:",
+		"error:",
+		"error[",
+		"FAILURES",
+	} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	if trimmed == "FAIL" {
+		return true
+	}
+	for _, needle := range []string{
+		"panic:",
+		"AssertionError",
+		"Traceback (most recent call last)",
+	} {
+		if strings.Contains(trimmed, needle) {
+			return true
+		}
+	}
+	return hasFileLineDiag(trimmed)
+}
+
+func hasFileLineDiag(s string) bool {
+	for _, ext := range []string{".go:", ".ts:", ".tsx:", ".js:", ".jsx:", ".py:", ".rs:", ".c:", ".cpp:"} {
+		idx := strings.Index(s, ext)
+		if idx < 0 {
+			continue
+		}
+		rest := s[idx+len(ext):]
+		digits := 0
+		for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+			digits++
+		}
+		if digits > 0 && digits < len(rest) && (rest[digits] == ':' || rest[digits] == ' ') {
+			return true
+		}
+	}
+	return false
 }

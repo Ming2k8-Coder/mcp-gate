@@ -14,7 +14,7 @@ func (r *Registry) gateBoardTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "gate_board",
-			Description: "Run gate-board CLI (tasks, cov, audit).",
+			Description: "Run gate-board CLI (tasks/findings/cov/audit; --prio/--desc/--scope/--proof).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -83,16 +83,32 @@ func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (strin
 	out := strings.TrimSpace(stdout.String())
 	errOut := strings.TrimSpace(stderr.String())
 	if runErr != nil {
-		if errOut != "" {
-			return "", fmt.Errorf("gate-board failed: %w: %s", runErr, errOut)
+		msg := errOut
+		if msg == "" {
+			msg = out
 		}
-		if out != "" {
-			return "", fmt.Errorf("gate-board failed: %w: %s", runErr, out)
+		hint := gateBoardErrorHint(a.Args, msg)
+		if msg != "" {
+			return "", fmt.Errorf("gate-board failed: %w: %s%s", runErr, msg, hint)
 		}
-		return "", fmt.Errorf("gate-board failed: %w", runErr)
+		return "", fmt.Errorf("gate-board failed: %w%s", runErr, hint)
 	}
 	if out == "" {
 		return errOut, nil
 	}
 	return out, nil
+}
+
+func gateBoardErrorHint(subArgs []string, errMsg string) string {
+	lower := strings.ToLower(errMsg)
+	if !strings.Contains(lower, "flag provided but not defined") && !strings.Contains(lower, "unknown command") {
+		return ""
+	}
+	if len(subArgs) >= 2 && subArgs[0] == "task" && subArgs[1] == "create" {
+		return "\ntip: task create flags are --kind, --prio (not --priority), --title, --desc (not --description), --scope, --dep, --proof, --no-audit"
+	}
+	if len(subArgs) >= 2 && subArgs[0] == "finding" && subArgs[1] == "resolve" {
+		return "\ntip: finding resolve flags are --decision <confirm|reject|modify|defer>, --rationale <text>, [--as-human] <id>"
+	}
+	return "\ntip: valid commands are status, task <create|list|claim|submit|close|archive|unarchive|proof>, finding <list|show|resolve>, cov, lease, init"
 }

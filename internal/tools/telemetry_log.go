@@ -330,6 +330,7 @@ type ToolTelemetrySummary struct {
 	Tool           string  `json:"tool"`
 	Calls          int64   `json:"calls"`
 	Errors         int64   `json:"errors"`
+	PolicyErrors   int64   `json:"policyErrors,omitempty"`
 	TotalReqBytes  int64   `json:"totalReqBytes"`
 	TotalRespBytes int64   `json:"totalRespBytes"`
 	AvgRespBytes   int64   `json:"avgRespBytes"`
@@ -337,6 +338,13 @@ type ToolTelemetrySummary struct {
 	TruncRate      float64 `json:"truncRatePct"`
 	P50US          int64   `json:"p50Us"`
 	P95US          int64   `json:"p95Us"`
+}
+
+// CommandPrefixStat summarizes execute_command volume by leading executable/subcommand.
+type CommandPrefixStat struct {
+	Prefix string `json:"prefix"`
+	Calls  int64  `json:"calls"`
+	Errors int64  `json:"errors"`
 }
 
 // TelemetryAntiPatterns surfaces high-signal efficiency ratios from logged calls.
@@ -351,6 +359,7 @@ type TelemetrySummary struct {
 	Files              []string               `json:"files,omitempty"`
 	TotalCalls         int64                  `json:"totalCalls"`
 	TotalErrors        int64                  `json:"totalErrors"`
+	TotalPolicyErrors  int64                  `json:"totalPolicyErrors,omitempty"`
 	MalformedLines     int64                  `json:"malformedLines,omitempty"`
 	TotalRequestBytes  int64                  `json:"totalReqBytes"`
 	TotalResponseBytes int64                  `json:"totalRespBytes"`
@@ -361,6 +370,7 @@ type TelemetrySummary struct {
 	FirstTS            string                 `json:"firstTs,omitempty"`
 	LastTS             string                 `json:"lastTs,omitempty"`
 	ByTool             []ToolTelemetrySummary `json:"byTool,omitempty"`
+	CommandPrefixes    []CommandPrefixStat    `json:"commandPrefixes,omitempty"`
 	AntiPatterns       TelemetryAntiPatterns  `json:"antiPatterns"`
 }
 
@@ -400,12 +410,13 @@ func DiscoverTelemetryFiles(basePath string, includeBackups bool) []string {
 }
 
 type toolAccum struct {
-	calls     int64
-	errors    int64
-	reqBytes  int64
-	respBytes int64
-	truncated int64
-	latencies []int64
+	calls        int64
+	errors       int64
+	policyErrors int64
+	reqBytes     int64
+	respBytes    int64
+	truncated    int64
+	latencies    []int64
 }
 
 // TelemetryFilter bounds telemetry aggregation by record timestamp.
@@ -452,6 +463,10 @@ type ToolTelemetryDelta struct {
 	BeforeTruncPct float64 `json:"beforeTruncPct"`
 	AfterTruncPct  float64 `json:"afterTruncPct"`
 	TruncPctDelta  float64 `json:"truncPctDelta"`
+	BeforeP50US    int64   `json:"beforeP50Us,omitempty"`
+	AfterP50US     int64   `json:"afterP50Us,omitempty"`
+	BeforeP95US    int64   `json:"beforeP95Us,omitempty"`
+	AfterP95US     int64   `json:"afterP95Us,omitempty"`
 }
 
 // TelemetryComparison holds side-by-side before/after summaries split at Cutoff.
@@ -581,6 +596,10 @@ func buildToolTelemetryDeltas(before, after []ToolTelemetrySummary) []ToolTeleme
 			BeforeTruncPct: bTrunc,
 			AfterTruncPct:  aTrunc,
 			TruncPctDelta:  round1(aTrunc - bTrunc),
+			BeforeP50US:    b.P50US,
+			AfterP50US:     a.P50US,
+			BeforeP95US:    b.P95US,
+			AfterP95US:     a.P95US,
 		})
 	}
 	slices.SortFunc(deltas, func(x, y ToolTelemetryDelta) int {
@@ -611,23 +630,26 @@ func SummarizeTelemetryReader(r io.Reader) (TelemetrySummary, error) {
 }
 
 type telemetryAggregator struct {
-	files          []string
-	filter         TelemetryFilter
-	totalCalls     int64
-	totalErrors    int64
-	malformedLines int64
-	totalReqBytes  int64
-	totalRespBytes int64
-	totalTruncated int64
-	firstTS        string
-	lastTS         string
-	allLatencies   []int64
-	byTool         map[string]*toolAccum
+	files             []string
+	filter            TelemetryFilter
+	totalCalls        int64
+	totalErrors       int64
+	totalPolicyErrors int64
+	malformedLines    int64
+	totalReqBytes     int64
+	totalRespBytes    int64
+	totalTruncated    int64
+	firstTS           string
+	lastTS            string
+	allLatencies      []int64
+	byTool            map[string]*toolAccum
+	cmdPrefixes       map[string]*CommandPrefixStat
 }
 
 func newTelemetryAggregator() *telemetryAggregator {
 	return &telemetryAggregator{
-		byTool: make(map[string]*toolAccum),
+		byTool:      make(map[string]*toolAccum),
+		cmdPrefixes: make(map[string]*CommandPrefixStat),
 	}
 }
 
@@ -664,8 +686,12 @@ func (a *telemetryAggregator) consume(r io.Reader) error {
 
 func (a *telemetryAggregator) addRecord(rec CallRecord) {
 	a.totalCalls++
+	isPolicyErr := !rec.OK && isPolicyErrorDetail(rec.Detail)
 	if !rec.OK {
 		a.totalErrors++
+		if isPolicyErr {
+			a.totalPolicyErrors++
+		}
 	}
 	a.totalReqBytes += int64(rec.RequestBytes)
 	a.totalRespBytes += int64(rec.ResponseBytes)
@@ -694,6 +720,22 @@ func (a *telemetryAggregator) addRecord(rec CallRecord) {
 	ta.calls++
 	if !rec.OK {
 		ta.errors++
+		if isPolicyErr {
+			ta.policyErrors++
+		}
+	}
+	if rec.Tool == "execute_command" {
+		if pfx := extractCommandPrefix(rec.Detail); pfx != "" {
+			st, ok := a.cmdPrefixes[pfx]
+			if !ok {
+				st = &CommandPrefixStat{Prefix: pfx}
+				a.cmdPrefixes[pfx] = st
+			}
+			st.Calls++
+			if !rec.OK {
+				st.Errors++
+			}
+		}
 	}
 	ta.reqBytes += int64(rec.RequestBytes)
 	ta.respBytes += int64(rec.ResponseBytes)
@@ -709,6 +751,7 @@ func (a *telemetryAggregator) finalize() TelemetrySummary {
 		Files:              a.files,
 		TotalCalls:         a.totalCalls,
 		TotalErrors:        a.totalErrors,
+		TotalPolicyErrors:  a.totalPolicyErrors,
 		MalformedLines:     a.malformedLines,
 		TotalRequestBytes:  a.totalReqBytes,
 		TotalResponseBytes: a.totalRespBytes,
@@ -735,6 +778,7 @@ func (a *telemetryAggregator) finalize() TelemetrySummary {
 			Tool:           name,
 			Calls:          ta.calls,
 			Errors:         ta.errors,
+			PolicyErrors:   ta.policyErrors,
 			TotalReqBytes:  ta.reqBytes,
 			TotalRespBytes: ta.respBytes,
 			AvgRespBytes:   avgResp,
@@ -754,6 +798,26 @@ func (a *telemetryAggregator) finalize() TelemetrySummary {
 		return strings.Compare(x.Tool, y.Tool)
 	})
 	summary.ByTool = byTool
+
+	if len(a.cmdPrefixes) > 0 {
+		prefixes := make([]CommandPrefixStat, 0, len(a.cmdPrefixes))
+		for _, st := range a.cmdPrefixes {
+			prefixes = append(prefixes, *st)
+		}
+		slices.SortFunc(prefixes, func(x, y CommandPrefixStat) int {
+			if x.Calls != y.Calls {
+				if x.Calls > y.Calls {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(x.Prefix, y.Prefix)
+		})
+		if len(prefixes) > 10 {
+			prefixes = prefixes[:10]
+		}
+		summary.CommandPrefixes = prefixes
+	}
 
 	var singleReads, batchedReads int64
 	if ta := a.byTool["read_file"]; ta != nil {
@@ -813,6 +877,10 @@ func FormatTelemetrySummary(s TelemetrySummary) string {
 	fmt.Fprintf(&b, "Calls:     %d (errors: %d / %.1f%%, truncated: %d / %.1f%%)\n",
 		s.TotalCalls, s.TotalErrors, s.AntiPatterns.ErrorRatioPct,
 		s.TotalTruncated, s.AntiPatterns.TruncationRatioPct)
+	if s.TotalPolicyErrors > 0 {
+		fmt.Fprintf(&b, "Errors:    %d policy/gate blocks | %d other errors\n",
+			s.TotalPolicyErrors, s.TotalErrors-s.TotalPolicyErrors)
+	}
 	fmt.Fprintf(&b, "Bytes:     req %s | resp %s\n", formatBytesHuman(s.TotalRequestBytes), formatBytesHuman(s.TotalResponseBytes))
 	fmt.Fprintf(&b, "Latency:   p50 %s | p95 %s | max %s\n",
 		formatDurationUS(s.LatencyP50US), formatDurationUS(s.LatencyP95US), formatDurationUS(s.LatencyMaxUS))
@@ -831,7 +899,43 @@ func FormatTelemetrySummary(s TelemetrySummary) string {
 				formatDurationUS(t.P50US), formatDurationUS(t.P95US))
 		}
 	}
+	if len(s.CommandPrefixes) > 0 {
+		b.WriteString("\nTop execute_command prefixes:\n")
+		for _, cp := range s.CommandPrefixes {
+			fmt.Fprintf(&b, "  %-24s %6d calls (%d err)\n", truncateRunes(cp.Prefix, 24), cp.Calls, cp.Errors)
+		}
+	}
 	return b.String()
+}
+
+func isPolicyErrorDetail(detail string) bool {
+	if detail == "" {
+		return false
+	}
+	if strings.Contains(detail, "ERR_") {
+		return true
+	}
+	low := strings.ToLower(detail)
+	return strings.Contains(low, "blocked in allowlist") ||
+		strings.Contains(low, "read-only mode") ||
+		strings.Contains(low, "not allowed") ||
+		strings.Contains(low, "outside workspace")
+}
+
+func extractCommandPrefix(detail string) string {
+	s := strings.TrimSpace(detail)
+	if s == "" || strings.HasPrefix(s, "error:") {
+		return ""
+	}
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return ""
+	}
+	exe := filepath.Base(fields[0])
+	if len(fields) >= 2 && !strings.HasPrefix(fields[1], "-") && !strings.ContainsAny(fields[1], `/\.`) {
+		return exe + " " + fields[1]
+	}
+	return exe
 }
 
 // FormatTelemetryComparison renders a compact before-vs-after diff report for CLI output.
@@ -854,12 +958,13 @@ func FormatTelemetryComparison(c TelemetryComparison) string {
 		formatDurationUS(c.After.LatencyP50US), c.After.AntiPatterns.SingleReadRatioPct, singleDelta)
 
 	if len(c.ByToolDiff) > 0 {
-		b.WriteString("\nTool                 Before ->  After   Err% (Before -> After)          Trunc% (Before -> After)\n")
+		b.WriteString("\nTool                 Before ->  After   Err% (Before -> After)          Trunc% (Before -> After)         p50 (Before -> After)\n")
 		for _, d := range c.ByToolDiff {
-			fmt.Fprintf(&b, "%-20s %6d -> %6d  %5.1f%% -> %5.1f%% (%+5.1fpp)   %5.1f%% -> %5.1f%% (%+5.1fpp)\n",
+			fmt.Fprintf(&b, "%-20s %6d -> %6d  %5.1f%% -> %5.1f%% (%+5.1fpp)   %5.1f%% -> %5.1f%% (%+5.1fpp)  %8s -> %8s\n",
 				truncateRunes(d.Tool, 20), d.BeforeCalls, d.AfterCalls,
 				d.BeforeErrPct, d.AfterErrPct, d.ErrPctDelta,
-				d.BeforeTruncPct, d.AfterTruncPct, d.TruncPctDelta)
+				d.BeforeTruncPct, d.AfterTruncPct, d.TruncPctDelta,
+				formatDurationUS(d.BeforeP50US), formatDurationUS(d.AfterP50US))
 		}
 	}
 	return b.String()
