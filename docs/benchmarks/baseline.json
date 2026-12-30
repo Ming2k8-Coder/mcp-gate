@@ -15,8 +15,8 @@
       "totalRespBytes": 14187,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 90,
-      "p95Us": 6384
+      "p50Us": 244,
+      "p95Us": 5796
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10462,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 468,
-      "p95Us": 7219
+      "p50Us": 5415,
+      "p95Us": 100700
     },
     {
       "id": "S1_explore_symbol",
@@ -41,8 +41,8 @@
       "totalRespBytes": 2695,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 343,
-      "p95Us": 807
+      "p50Us": 2480,
+      "p95Us": 3116
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 128,
-      "p95Us": 291
+      "p50Us": 655,
+      "p95Us": 1085
     },
     {
       "id": "S2_refactor_batched",
@@ -67,8 +67,8 @@
       "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 378,
-      "p95Us": 636
+      "p50Us": 1980,
+      "p95Us": 2516
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 126,
-      "p95Us": 191
+      "p50Us": 746,
+      "p95Us": 1279
     },
     {
       "id": "S3_large_payload",
@@ -93,8 +93,8 @@
       "totalRespBytes": 21771,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 360,
-      "p95Us": 2851
+      "p50Us": 1440,
+      "p95Us": 4021
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,34 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 162079,
-      "p95Us": 169487
+      "p50Us": 162095,
+      "p95Us": 4361076
+    },
+    {
+      "id": "S1_search_fair_share",
+      "description": "batch_search fair-share budget: 1 noisy query + 1 small exact query (maxChars=4000)",
+      "toolCalls": 1,
+      "logicalOps": 2,
+      "callsPer10Ops": 5,
+      "totalReqBytes": 155,
+      "totalRespBytes": 3939,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 5057,
+      "p95Us": 7234
+    },
+    {
+      "id": "S3_slices_overlap",
+      "description": "read_slices deduplication of overlapping and adjacent line ranges",
+      "toolCalls": 1,
+      "logicalOps": 3,
+      "callsPer10Ops": 3.33,
+      "totalReqBytes": 78,
+      "totalRespBytes": 1053,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 286,
+      "p95Us": 296
     },
     {
       "id": "S4_checks_full",
@@ -119,8 +145,21 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 158326,
-      "p95Us": 162666
+      "p50Us": 162052,
+      "p95Us": 164044
+    },
+    {
+      "id": "S4_checks_fail_extract",
+      "description": "run_checks failure-line extraction on noisy failing go test (maxChars=1200)",
+      "toolCalls": 1,
+      "logicalOps": 1,
+      "callsPer10Ops": 10,
+      "totalReqBytes": 114,
+      "totalRespBytes": 401,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 166695,
+      "p95Us": 247407
     }
   ],
   "protocol": {

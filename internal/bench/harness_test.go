@@ -36,12 +36,15 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 		"S1_explore_naive",
 		"S1_explore_batched",
 		"S1_explore_symbol",
+		"S1_search_fair_share",
 		"S2_refactor_naive",
 		"S2_refactor_batched",
 		"S2_edit_mismatch",
 		"S3_large_payload",
+		"S3_slices_overlap",
 		"S4_checks_compact",
 		"S4_checks_full",
+		"S4_checks_fail_extract",
 	}
 	for _, id := range required {
 		s, ok := byID[id]
@@ -96,6 +99,18 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 	// Compact checks must return fewer bytes than full checks.
 	if byID["S4_checks_compact"].TotalRespBytes >= byID["S4_checks_full"].TotalRespBytes {
 		t.Fatalf("expected compact S4 bytes (%d) < full (%d)", byID["S4_checks_compact"].TotalRespBytes, byID["S4_checks_full"].TotalRespBytes)
+	}
+	// Failure-line extraction must keep noisy failing check bounded by maxChars=1200.
+	if byID["S4_checks_fail_extract"].TotalRespBytes > 1250 {
+		t.Fatalf("expected S4_checks_fail_extract bytes <= 1250, got %d", byID["S4_checks_fail_extract"].TotalRespBytes)
+	}
+	// Overlapping read_slices must dedup cleanly into a compact single block (<1.6 KB).
+	if byID["S3_slices_overlap"].TotalRespBytes > 1600 {
+		t.Fatalf("expected S3_slices_overlap bytes <= 1600, got %d", byID["S3_slices_overlap"].TotalRespBytes)
+	}
+	// Fair-share batch_search must stay bounded by maxChars=4000.
+	if byID["S1_search_fair_share"].TotalRespBytes > 4050 {
+		t.Fatalf("expected S1_search_fair_share bytes <= 4050, got %d", byID["S1_search_fair_share"].TotalRespBytes)
 	}
 
 	// Markdown & JSON output smoke check.
