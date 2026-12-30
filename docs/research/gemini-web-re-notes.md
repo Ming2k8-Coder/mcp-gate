@@ -95,7 +95,10 @@ Observed on collapsible thinking/status blocks (`Leader`, `/app/9ca34848a82a95da
   - **`data-step-type="THOUGHT"`** — human-readable thought/status summary `<span>` (e.g. `"Xây dựng các thành phần giao diện trên nhánh làm việc"`).
   - **`data-step-type="TOOL_CALL"`** (`data-enter-animation="enter-ticker"`) — MCP tool calls formatted as `custom_mcp__<connectorHash>:<tool_name>`.
 - Live streaming state is indicated by an active `BUTTON` with text `stop`.
-- Clicking **`"Luôn cho phép"`** resumed streaming immediately (`hasStop: true`) **without firing a new distinct `batchexecute` RPC** in `performance.getEntriesByType('resource')` (only routine `ESY5D` / `MaZiqc` keep-alive polls appeared).
+- Clicking **`"Luôn cho phép"`** resumed streaming immediately (`hasStop: true`) **without firing a new distinct `batchexecute` RPC** — instead, verified live (`2026-12-30`, thread `cb9a60411bb56073`, model `56fdd199312815e2` / **Helium**), clicking it triggers a **new `executeGraphqlStream` WebChannel session** 21ms later (`POST` handshake → `GET` stream → `POST` `count=2`, ~9.8 KB) to submit the approval and resume the turn:
+  1. `18:28:11.837` — Initial turn opens `executeGraphqlStream` (`count=2`, ~10.1 KB) → `THOUGHT` / `TOOL_CALL`.
+  2. `18:28:31.427` — Server pauses turn & closes stream (`USER_INITIATED_DISCONNECT`); `hasStop: false`, `"Luôn cho phép"` visible.
+  3. `18:28:33.504` — User clicks `"Luôn cho phép"` → `18:28:33.525` new `executeGraphqlStream` opens → `hasStop: true` and reasoning resumes (`THOUGHT`).
 
 ## Next Integration Targets in `mcp-gate`
 
