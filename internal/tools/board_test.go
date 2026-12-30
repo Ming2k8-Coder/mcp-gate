@@ -111,6 +111,9 @@ func TestBoardHealthSkillsArchiveAndBranchConflict(t *testing.T) {
 	if !strings.Contains(health, `"claimed": 1`) || !strings.Contains(health, `"t1"`) {
 		t.Fatalf("unexpected health output: %s", health)
 	}
+	if !strings.Contains(health, `"disk_free_bytes"`) || !strings.Contains(health, `"disk_free_gb"`) {
+		t.Fatalf("expected disk free fields in health output: %s", health)
+	}
 	skills := call(map[string]any{"action": "skills", "topic": "rust"})
 	if !strings.Contains(skills, "clippy") {
 		t.Fatalf("unexpected skills output: %s", skills)

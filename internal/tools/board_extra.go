@@ -173,6 +173,19 @@ func buildBoardHealth(tasks []boardTask, staleMin int) map[string]any {
 	}
 }
 
+const lowDiskWarnBytes uint64 = 12 * 1024 * 1024 * 1024 // 12 GiB
+
+func attachDiskFree(h map[string]any, wsPath string) {
+	freeBytes, ok := diskFreeBytes(wsPath)
+	if !ok {
+		return
+	}
+	freeGB := float64(freeBytes) / (1024 * 1024 * 1024)
+	h["disk_free_bytes"] = freeBytes
+	h["disk_free_gb"] = float64(int(freeGB*100+0.5)) / 100
+	h["disk_low_warn"] = freeBytes < lowDiskWarnBytes
+}
+
 func lookupBoardSkills(topic string) map[string][]string {
 	t := strings.ToLower(strings.TrimSpace(topic))
 	if t == "" || t == "full" || t == "all" {
