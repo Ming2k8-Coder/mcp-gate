@@ -47,39 +47,52 @@ func (r *Registry) boardTools() []ToolDef {
 					"output_hash":      map[string]any{"type": "string"},
 					"output_bytes":     map[string]any{"type": "integer"},
 					"diff_stats":       map[string]any{"type": "string"},
+					"criteria": map[string]any{
+						"type": "array",
+						"items": map[string]any{
+							"type": "object",
+							"properties": map[string]any{
+								"text":     map[string]any{"type": "string"},
+								"pass":     map[string]any{"type": "boolean"},
+								"evidence": map[string]any{"type": "string"},
+							},
+							"required": []string{"text"},
+						},
+					},
 				},
 				"required": []string{"action"},
 			},
 			Write: false,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
-					Action          string         `json:"action"`
-					Agent           string         `json:"agent"`
-					Task            string         `json:"task"`
-					Area            string         `json:"area"`
-					Branch          string         `json:"branch"`
-					File            string         `json:"file"`
-					Note            string         `json:"note"`
-					PR              string         `json:"pr"`
-					Room            string         `json:"room"`
-					To              string         `json:"to"`
-					Topic           string         `json:"topic"`
-					Keep            int            `json:"keep"`
-					Priority        int            `json:"priority"`
-					WaitSec         int            `json:"wait_sec"`
-					StaleMin        int            `json:"stale_min"`
-					Requeue         bool           `json:"requeue"`
-					AutoNext        bool           `json:"auto_next"`
-					DryRun          bool           `json:"dry_run"`
-					Limit           int            `json:"limit"`
-					RequireEvidence bool           `json:"require_evidence"`
-					Evidence        *boardEvidence `json:"evidence"`
-					CommitSHA       string         `json:"commit_sha"`
-					CheckName       string         `json:"check_name"`
-					ExitCode        *int           `json:"exit_code"`
-					OutputHash      string         `json:"output_hash"`
-					OutputBytes     int64          `json:"output_bytes"`
-					DiffStats       string         `json:"diff_stats"`
+					Action          string           `json:"action"`
+					Agent           string           `json:"agent"`
+					Task            string           `json:"task"`
+					Area            string           `json:"area"`
+					Branch          string           `json:"branch"`
+					File            string           `json:"file"`
+					Note            string           `json:"note"`
+					PR              string           `json:"pr"`
+					Room            string           `json:"room"`
+					To              string           `json:"to"`
+					Topic           string           `json:"topic"`
+					Keep            int              `json:"keep"`
+					Priority        int              `json:"priority"`
+					WaitSec         int              `json:"wait_sec"`
+					StaleMin        int              `json:"stale_min"`
+					Requeue         bool             `json:"requeue"`
+					AutoNext        bool             `json:"auto_next"`
+					DryRun          bool             `json:"dry_run"`
+					Limit           int              `json:"limit"`
+					RequireEvidence bool             `json:"require_evidence"`
+					Evidence        *boardEvidence   `json:"evidence"`
+					CommitSHA       string           `json:"commit_sha"`
+					CheckName       string           `json:"check_name"`
+					ExitCode        *int             `json:"exit_code"`
+					OutputHash      string           `json:"output_hash"`
+					OutputBytes     int64            `json:"output_bytes"`
+					DiffStats       string           `json:"diff_stats"`
+					Criteria        []boardCriterion `json:"criteria"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -375,9 +388,13 @@ func (r *Registry) boardTools() []ToolDef {
 						if area == "" {
 							area = "general"
 						}
+						criteria, err := initBoardCriteria(a.Criteria)
+						if err != nil {
+							return err
+						}
 						t := boardTask{
 							Task: tid, Area: area, Branch: a.Branch, File: a.File, Note: a.Note,
-							Priority: prio, Status: "pending", CreatedAt: now, UpdatedAt: now,
+							Priority: prio, Status: "pending", Criteria: criteria, CreatedAt: now, UpdatedAt: now,
 						}
 						st.Tasks = append(st.Tasks, t)
 						st.Events = append(st.Events, boardEvent{
@@ -429,6 +446,16 @@ func (r *Registry) boardTools() []ToolDef {
 							strict := a.RequireEvidence || os.Getenv("SWARM_GATE_STRICT_EVIDENCE") == "1"
 							if err := validateBoardEvidence(ev, strict); err != nil {
 								return err
+							}
+							mergedCriteria, err := mergeBoardCriteria(st.Tasks[found].Criteria, a.Criteria)
+							if err != nil {
+								return err
+							}
+							if err := validateBoardCriteria(mergedCriteria, strict); err != nil {
+								return err
+							}
+							if len(mergedCriteria) > 0 {
+								st.Tasks[found].Criteria = mergedCriteria
 							}
 							if ev != nil {
 								st.Tasks[found].Evidence = ev
