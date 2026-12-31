@@ -112,8 +112,8 @@ func gateBoardErrorHint(subArgs []string, errMsg string) string {
 	if strings.Contains(lower, "unknown task subcommand") && (strings.Contains(lower, `"done"`) || strings.Contains(lower, `"complete"`)) {
 		return "\ntip: use [\"task\",\"close\",\"<task-id>\"] (or [\"task\",\"submit\",\"<task-id>\"] for audited tasks)"
 	}
-	if strings.Contains(lower, "usage: task proof") {
-		return "\ntip: task proof syntax is [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",\"<args...>\"]"
+	if strings.Contains(lower, "usage: task proof") || strings.Contains(lower, "run proof: exec:") {
+		return "\ntip: task proof syntax is [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",\"<args...>\"]; do not pass task close/finish flags like --no-findings-verified to task proof"
 	}
 	if strings.Contains(lower, "executable proof required") {
 		return "\ntip: pass --proof \"<cmd>\" when creating or record proof via [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",...] before closing"

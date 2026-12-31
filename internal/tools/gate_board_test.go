@@ -45,6 +45,9 @@ func TestGateBoardErrorHint(t *testing.T) {
 	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, "error: usage: task proof [--no-cache] <task-id> -- <argv...>"); got == "" {
 		t.Fatalf("expected hint for task proof usage")
 	}
+	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, `error: run proof: exec: "--no-findings-verified": executable file not found in $PATH`); got == "" {
+		t.Fatalf("expected hint for run proof exec error")
+	}
 	if got := gateBoardErrorHint([]string{"task", "create"}, "error: executable proof required for critical/high/perf/bug/security"); got == "" {
 		t.Fatalf("expected hint for executable proof required")
 	}
