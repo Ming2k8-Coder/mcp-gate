@@ -39,7 +39,7 @@
       b.onclick = () => switchTab('security');
       actionsEl.appendChild(b);
     } else if (key === 'hub') {
-      titleEl.textContent = 'mcp-gate Core';
+      titleEl.textContent = 'swarm-gate Core';
       bodyEl.textContent = `${document.getElementById('stTools')?.textContent || '0'} tools · ${document.getElementById('stCalls')?.textContent || '0'} calls · ${document.getElementById('stErrors')?.textContent || '0'} errors · ${document.getElementById('stRespBytes')?.textContent || '0 B'}.`;
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = 'Jobs & Activity';

@@ -955,3 +955,68 @@ button:active {
 .dag-node.dag-done { border-left: 3px solid #16a34a; }
 .dag-node.dag-failed { border-left: 3px solid #dc2626; }
 .dag-node-meta { font-size: 11px; opacity: 0.75; margin-top: 2px; }
+
+/* Material 3 Expressive (M3E) elevation, shape & spring motion polish */
+:root {
+  --m3e-spring: cubic-bezier(0.2, 0.9, 0.25, 1.08);
+  --m3e-radius-card: 1.125rem;
+  --m3e-radius-pill: 999px;
+  --m3e-elev-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --m3e-elev-2: 0 4px 16px rgba(0, 0, 0, 0.08), 0 12px 28px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="dark"] {
+  --m3e-elev-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.28);
+  --m3e-elev-2: 0 6px 22px rgba(0, 0, 0, 0.48), 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+
+.card {
+  border-radius: var(--m3e-radius-card);
+  box-shadow: var(--m3e-elev-1);
+  transition: transform 220ms var(--m3e-spring), box-shadow 220ms var(--m3e-spring), border-color 180ms ease;
+}
+
+.card:hover {
+  box-shadow: var(--m3e-elev-2);
+}
+
+button,
+.btn,
+.pill {
+  border-radius: var(--m3e-radius-pill);
+  transition: transform 180ms var(--m3e-spring), background-color 160ms ease, box-shadow 180ms ease, border-color 160ms ease;
+}
+
+button:hover:not(:disabled),
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled),
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+button:focus-visible,
+.btn:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  button,
+  .btn,
+  .pill {
+    transition: none;
+  }
+  button:hover:not(:disabled),
+  .btn:hover:not(:disabled),
+  button:active:not(:disabled),
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}

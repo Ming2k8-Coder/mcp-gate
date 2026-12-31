@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="swarm-gate-admin" content="__SWARM_GATE_ADMIN__">
-<title>mcp-gate</title>
+<title>swarm-gate</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon.png">
 <link rel="icon" href="/favicon.ico">
@@ -17,9 +17,9 @@
   <aside class="sidebar" aria-label="Dashboard navigation">
     <div class="sidebar-top">
       <div class="brand">
-        <img src="/favicon.svg" alt="mcp-gate" class="brand-logo" width="24" height="24">
+        <img src="/favicon.svg" alt="swarm-gate" class="brand-logo" width="24" height="24">
         <div class="brand-copy">
-          <h1>mcp-gate</h1>
+          <h1>swarm-gate</h1>
           <div class="status-inline"><span class="dot" id="statusDot"></span><span id="statusText">Loading...</span></div>
         </div>
       </div>
@@ -84,7 +84,7 @@
           </button>
           <span class="swarm-arrow" aria-hidden="true">→</span>
           <button type="button" class="ov-node swarm-hub" data-ov-node="hub">
-            <span class="ov-node-title">mcp-gate</span>
+            <span class="ov-node-title">swarm-gate</span>
             <span class="ov-node-sub" id="ovHubSub">0 tools · 0 calls</span>
           </button>
           <span class="swarm-arrow" aria-hidden="true">→</span>
@@ -499,6 +499,7 @@
           </div>
           <select id="swAreaFilter" aria-label="Filter by area">
             <option value="all">All areas</option>
+            <option value="general">general</option>
             <option value="ui">ui</option>
             <option value="go">go</option>
             <option value="rust">rust</option>
@@ -510,6 +511,7 @@
         <div class="row sw-add-row">
           <input type="text" id="swNewTaskInput" placeholder="Task ID (e.g. mg-fix-x)" style="max-width:170px">
           <select id="swNewAreaInput" aria-label="Task area" style="max-width:100px">
+            <option value="general">general</option>
             <option value="ui">ui</option>
             <option value="go">go</option>
             <option value="rust">rust</option>

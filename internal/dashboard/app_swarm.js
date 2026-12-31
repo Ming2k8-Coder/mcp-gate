@@ -113,8 +113,19 @@
         headers,
         body: JSON.stringify({ target, payload }),
       });
-      if (toastMsg) {
-        showToast(res.ok ? 'Board updated' : 'Action failed', toastMsg, res.ok ? 'ok' : 'err');
+      let errMsg = '';
+      if (!res.ok) {
+        try {
+          const d = await res.json();
+          errMsg = d.error || `HTTP ${res.status}`;
+        } catch (_) {
+          errMsg = `HTTP ${res.status}`;
+        }
+      }
+      if (!res.ok) {
+        showToast('Action failed', errMsg || toastMsg || 'Request rejected', 'err');
+      } else if (toastMsg) {
+        showToast('Board updated', toastMsg, 'ok');
       }
       await loadSwarm();
     } catch (err) {
@@ -190,13 +201,10 @@
           if (!who || !who.trim()) return;
           const row = lastTasks.find((r) => r.task === task);
           swarmAction('board', {
-            action: 'enqueue',
+            action: 'claim',
             task,
-            area: row?.area || 'ui',
-            branch: row?.branch || '',
-            note: row?.note || '',
-            priority: row?.priority || 50,
             agent: who.trim(),
+            note: row?.note || 'Assigned from dashboard',
           }, `Assigned ${task} -> ${who.trim()}`);
         } else if (act === 'unassign') {
           swarmAction('board', {
@@ -392,6 +400,11 @@
             requeue: false,
             note: 'Rejected via Approval Inbox',
           }, `Rejected ${task}`);
+        }
+      });
+    });
+  }
+
   function renderDlqInspector() {
     const body = document.getElementById('swDlqBody');
     const pill = document.getElementById('swDlqPill');
@@ -445,16 +458,11 @@
         showToast('DLQ empty', 'No failed tasks to retry.', 'warn');
         return;
       }
-      for (const t of failed) {
-        await swarmAction('board', {
-          action: 'fail',
-          task: t.task,
-          agent: t.agent || 'dashboard',
-          requeue: true,
-          note: 'Bulk retried from DLQ inspector',
-        });
-      }
-      showToast('DLQ retried', `Requeued ${failed.length} failed task(s).`, 'ok');
+      await swarmAction('board', {
+        action: 'retry_failed',
+        agent: 'dashboard',
+        note: 'Bulk retried from DLQ inspector',
+      }, `Requeued ${failed.length} failed task(s)`);
     });
   }
 
@@ -466,15 +474,11 @@
         showToast('DLQ empty', 'No failed tasks to purge.', 'warn');
         return;
       }
-      for (const t of failed) {
-        await swarmAction('board', {
-          action: 'done',
-          task: t.task,
-          agent: t.agent || 'dashboard',
-          note: 'Purged from DLQ inspector',
-        });
-      }
-      await swarmAction('board', { action: 'archive', keep: 0 }, `Purged ${failed.length} failed task(s)`);
+      await swarmAction('board', {
+        action: 'purge_failed',
+        agent: 'dashboard',
+        note: 'Bulk purged from DLQ inspector',
+      }, `Purged ${failed.length} failed task(s)`);
     });
   }
 
@@ -552,7 +556,7 @@
     const pill = document.getElementById('swAccPill');
     if (!body) return;
     try {
-      const r = await fetch('/api/gemini/pool', { cache: 'no-store' });
+      const r = await fetch('/api/gemini/pool', { cache: 'no-store', headers: { 'X-Swarm-Gate-Admin': adminToken } });
       const d = await r.json();
       const list = Array.isArray(d.profiles) ? d.profiles : [];
       if (pill) pill.textContent = `${list.length} profiles`;
@@ -611,7 +615,7 @@
       try {
         const r = await fetch('/api/gemini/broadcast', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ agents, prompt, concurrency: 3, timeoutSec: 20 }),
         });
         const d = await r.json();
@@ -631,7 +635,7 @@
     const aPill = document.getElementById('swAuditPill');
     if (!hBody && !aBody) return;
     try {
-      const r = await fetch('/api/gemini/audit', { cache: 'no-store' });
+      const r = await fetch('/api/gemini/audit', { cache: 'no-store', headers: { 'X-Swarm-Gate-Admin': adminToken } });
       const d = await r.json();
       const handoffs = Array.isArray(d.handoffs) ? d.handoffs : [];
       const audit = Array.isArray(d.audit) ? d.audit : [];
@@ -658,7 +662,7 @@
               try {
                 await fetch('/api/gemini/handoff', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers,
                   body: JSON.stringify({ action: 'claim', taskId, toAccount }),
                 });
                 loadGeminiAudit();
@@ -697,7 +701,7 @@
       try {
         const r = await fetch('/api/gemini/dispatch', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ role, prompt, dryRun: true, useCache: true, estimatedTokens: 100 }),
         });
         const d = await r.json();

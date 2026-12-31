@@ -407,6 +407,46 @@ func (r *Registry) boardTools() []ToolDef {
 						result = string(out)
 						return nil
 
+					case "claim":
+						tid := sanitizeBoardName(a.Task)
+						if tid == "" {
+							return fmt.Errorf("task is required for claim")
+						}
+						found := -1
+						for i, t := range st.Tasks {
+							if t.Task == tid {
+								found = i
+								break
+							}
+						}
+						if found < 0 {
+							return fmt.Errorf("task %q not found", tid)
+						}
+						if conflict := findBranchConflict(st.Tasks, st.Tasks[found].Branch, st.Tasks[found].Task); conflict != "" {
+							return fmt.Errorf("branch conflict with claimed task %q", conflict)
+						}
+						st.Tasks[found].Status = "claimed"
+						st.Tasks[found].Agent = agent
+						st.Tasks[found].UpdatedAt = now
+						st.Tasks[found].Heartbeat = now
+						if a.Note != "" {
+							st.Tasks[found].Result = a.Note
+						}
+						room := st.Tasks[found].Area
+						if room == "" {
+							room = "general"
+						}
+						st.Events = append(st.Events, boardEvent{
+							TS: now, Agent: agent, Room: room, Tag: "claim",
+							Msg: "CLAIMED " + tid,
+						})
+						if err := saveBoardState(path, st); err != nil {
+							return err
+						}
+						out, _ := json.Marshal(st.Tasks[found])
+						result = string(out)
+						return nil
+
 					case "done", "fail":
 						tid := sanitizeBoardName(a.Task)
 						found := -1
@@ -621,6 +661,57 @@ func (r *Registry) boardTools() []ToolDef {
 							}
 						}
 						out, _ := json.Marshal(map[string]any{"reaped": reaped, "stale_min": staleMin, "dry_run": a.DryRun})
+						result = string(out)
+						return nil
+
+					case "retry-failed", "retry_failed":
+						var retried []string
+						for i := range st.Tasks {
+							if st.Tasks[i].Status != "failed" {
+								continue
+							}
+							st.Tasks[i].Status = "pending"
+							st.Tasks[i].Agent = ""
+							st.Tasks[i].UpdatedAt = now
+							if a.Note != "" {
+								st.Tasks[i].Result = a.Note
+							}
+							retried = append(retried, st.Tasks[i].Task)
+						}
+						if len(retried) > 0 {
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "retry",
+								Msg: fmt.Sprintf("Bulk retried %d failed task(s)", len(retried)),
+							})
+							if err := saveBoardState(path, st); err != nil {
+								return err
+							}
+						}
+						out, _ := json.Marshal(map[string]any{"retried": len(retried), "tasks": retried})
+						result = string(out)
+						return nil
+
+					case "purge-failed", "purge_failed":
+						var purged []string
+						kept := make([]boardTask, 0, len(st.Tasks))
+						for _, t := range st.Tasks {
+							if t.Status == "failed" {
+								purged = append(purged, t.Task)
+								continue
+							}
+							kept = append(kept, t)
+						}
+						if len(purged) > 0 {
+							st.Tasks = kept
+							st.Events = append(st.Events, boardEvent{
+								TS: now, Agent: agent, Room: "general", Tag: "purge",
+								Msg: fmt.Sprintf("Bulk purged %d failed task(s)", len(purged)),
+							})
+							if err := saveBoardState(path, st); err != nil {
+								return err
+							}
+						}
+						out, _ := json.Marshal(map[string]any{"purged": len(purged), "tasks": purged})
 						result = string(out)
 						return nil
 

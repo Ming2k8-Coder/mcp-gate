@@ -11,6 +11,7 @@ import (
 
 func TestGeminiOrchestratorEndpointsEndToEnd(t *testing.T) {
 	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	srv := &Server{}
 
 	post := func(path string, body map[string]any, handler http.HandlerFunc) *httptest.ResponseRecorder {
