@@ -107,6 +107,11 @@ func (r *Registry) resolve(ctx context.Context, p string) (string, string, error
 	if err != nil {
 		return "", "", err
 	}
+	if snap.ReadOnly {
+		if err := security.AssertNotReadOnlyDenied(ws.Path, abs, nil); err != nil {
+			return "", "", err
+		}
+	}
 	return abs, security.RelOf(ws.Path, abs), nil
 }
 

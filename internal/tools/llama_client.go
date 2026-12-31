@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"swarm-gate/internal/security"
 )
 
 // ErrNoIdleSlot is returned when all llama-server slots are currently processing.
@@ -28,12 +30,20 @@ func NewLlamaClient(baseURL, apiKey string, httpClient *http.Client) *LlamaClien
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
+	trimmedKey := strings.TrimSpace(apiKey)
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		upstreamAuth := ""
+		if trimmedKey != "" {
+			upstreamAuth = "Bearer " + trimmedKey
+		}
+		httpClient = &http.Client{
+			Timeout:   30 * time.Second,
+			Transport: &security.CredentialBrokerTransport{UpstreamAuth: upstreamAuth},
+		}
 	}
 	return &LlamaClient{
 		BaseURL: base,
-		APIKey:  strings.TrimSpace(apiKey),
+		APIKey:  trimmedKey,
 		HTTP:    httpClient,
 	}
 }
