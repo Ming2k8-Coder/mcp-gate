@@ -185,6 +185,8 @@
         <div class="row">
           <input type="text" id="agentLinkIdInput" placeholder="Agent ID (e.g. gem-1, rev-1)">
           <input type="text" id="agentLinkRoleInput" placeholder="Role (fe, be, qa, rev...)" style="max-width:170px">
+          <label class="chk" style="white-space:nowrap"><input type="checkbox" id="agentLinkReadOnly"> Read-only</label>
+          <label class="chk" style="white-space:nowrap"><input type="checkbox" id="agentLinkAllowShell" checked> Shell</label>
           <button id="genAgentLinkBtn" class="primary" type="button">Generate Link</button>
         </div>
         <div class="err-msg" id="agentLinkOut"></div>

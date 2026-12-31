@@ -204,10 +204,12 @@
     genBtn.addEventListener('click', async () => {
       const id = (document.getElementById('agentLinkIdInput')?.value || '').trim();
       const role = (document.getElementById('agentLinkRoleInput')?.value || '').trim();
+      const readOnly = !!document.getElementById('agentLinkReadOnly')?.checked;
+      const allowShell = document.getElementById('agentLinkAllowShell')?.checked !== false;
       const out = document.getElementById('agentLinkOut');
       const res = await fetch('/api/agent-links/generate', {
         method: 'POST', headers,
-        body: JSON.stringify({ id, role })
+        body: JSON.stringify({ id, role, readOnly, allowShell })
       });
       const data = await res.json();
       if (out && data.ok) {

@@ -379,8 +379,12 @@ func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, 
 	if info, statErr := os.Stat(base); statErr == nil && info.IsDir() {
 		baseIsDir = true
 	}
+	readOnly := r.cfg.Snapshot().ReadOnly
 	var hits []string
 	for _, f := range files {
+		if readOnly && security.AssertNotReadOnlyDenied(ws.Path, f, nil) != nil {
+			continue
+		}
 		rel := security.RelOf(ws.Path, f)
 		if q.Glob == "" && baseIsDir && isNoiseFile(rel) {
 			continue
@@ -470,8 +474,12 @@ func (r *Registry) runGlobSearch(ctx context.Context, base, pattern string, exts
 	if sortBy == "mtime" {
 		sortFilesByMtimeDesc(files)
 	}
+	readOnly := r.cfg.Snapshot().ReadOnly
 	var hits []string
 	for _, f := range files {
+		if readOnly && security.AssertNotReadOnlyDenied(ws.Path, f, nil) != nil {
+			continue
+		}
 		rel := security.RelOf(ws.Path, f)
 		if !matchesFileType(rel, exts) {
 			continue
@@ -502,8 +510,12 @@ func (r *Registry) runFuzzySearch(ctx context.Context, base, pattern string, ext
 		rel   string
 		score int
 	}
+	readOnly := r.cfg.Snapshot().ReadOnly
 	var matches []scored
 	for _, f := range listProjectFiles(ctx, base, 10000) {
+		if readOnly && security.AssertNotReadOnlyDenied(ws.Path, f, nil) != nil {
+			continue
+		}
 		rel := security.RelOf(ws.Path, f)
 		if !matchesFileType(rel, exts) {
 			continue
