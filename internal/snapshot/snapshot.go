@@ -165,7 +165,7 @@ func detectGateBoard(ctx context.Context, root string) string {
 	if _, err := os.Stat(dbPath); err != nil {
 		return ""
 	}
-	const fallback = "active (.gate-board/board.db) — use gate_board tool for tasks, audits, and findings"
+	const fallback = "active (.gate-board/board.db) — use gate_board tool for task, finding, cov, and status (pass agent for writes)"
 	bin, err := exec.LookPath("gate-board")
 	if err != nil {
 		return fallback
@@ -194,7 +194,7 @@ func detectGateBoard(ctx context.Context, root string) string {
 	if len(parts) == 0 {
 		return fallback
 	}
-	return fmt.Sprintf("active (.gate-board/board.db: %s) — use gate_board tool for tasks, audits, and findings", strings.Join(parts, " "))
+	return fmt.Sprintf("active (.gate-board/board.db: %s) — use gate_board tool for task, finding, cov, and status (pass agent for writes)", strings.Join(parts, " "))
 }
 
 func detectStacks(root string) []string {

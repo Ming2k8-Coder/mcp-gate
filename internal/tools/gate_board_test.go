@@ -54,6 +54,9 @@ func TestGateBoardErrorHint(t *testing.T) {
 	if got := gateBoardErrorHint([]string{"task", "create"}, "error: executable proof required for critical/high/perf/bug/security"); got == "" {
 		t.Fatalf("expected hint for executable proof required")
 	}
+	if got := gateBoardErrorHint([]string{"tasks", "list"}, `error: unknown command "tasks"`); !strings.Contains(got, "task <create|split|lint|") || !strings.Contains(got, "finding <open|list|show|submit|resolve>") {
+		t.Fatalf("expected updated command list hint for unknown command tasks, got %q", got)
+	}
 	if got := gateBoardErrorHint([]string{"task", "close", "T-1"}, "ERR_TASK_PROOF_REQUIRED"); got != "" {
 		t.Fatalf("expected no flag hint for gate block error, got %q", got)
 	}

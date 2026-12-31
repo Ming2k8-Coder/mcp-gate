@@ -14,12 +14,12 @@ func (r *Registry) gateBoardTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "gate_board",
-			Description: "Run gate-board CLI (tasks/findings/cov/audit; --prio/--desc/--scope/--proof).",
+			Description: "Run gate-board CLI (task|finding|cov|status; --prio/--desc/--scope/--proof).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"args":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"agent": map[string]any{"type": "string"},
+					"args":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "CLI tokens (singular: task/finding)"},
+					"agent": map[string]any{"type": "string", "description": "Required for writes"},
 					"raw":   map[string]any{"type": "boolean"},
 				},
 				"required": []string{"args"},
@@ -130,5 +130,5 @@ func gateBoardErrorHint(subArgs []string, errMsg string) string {
 	if len(subArgs) >= 2 && subArgs[0] == "finding" && subArgs[1] == "resolve" {
 		return "\ntip: finding resolve flags are --decision <confirm|reject|modify|defer>, --rationale <text>, [--as-human] <id>"
 	}
-	return "\ntip: valid commands are status, task <create|list|claim|submit|close|archive|unarchive|proof>, finding <list|show|resolve>, cov, lease, init"
+	return "\ntip: valid commands are status, sync, task <create|split|lint|list|show|claim|release|proof|finish|link-finding|submit|close|archive|unarchive|block|unblock|hint>, finding <open|list|show|submit|resolve>, cov, review, rebuttal, review-pack, lease, serve, init"
 }
