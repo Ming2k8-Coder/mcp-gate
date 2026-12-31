@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="swarm-gate-admin" content="__SWARM_GATE_ADMIN__">
 <title>swarm-gate</title>
@@ -13,6 +14,7 @@
 <script src="/dashboard/app.js" defer></script>
 </head>
 <body>
+<a href="#mainContent" class="skip-link visually-hidden">Skip to main content</a>
 <div class="shell">
   <aside class="sidebar" aria-label="Dashboard navigation">
     <div class="sidebar-top">
@@ -61,7 +63,7 @@
     </div>
   </aside>
 
-  <main class="main">
+  <main class="main" id="mainContent" tabindex="-1">
     <div class="banner" id="jailBanner">
       <strong>CRITICAL:</strong> Folder jail is disabled (<code>--dangerously-skip-jail</code>). Connected AI clients can access the entire filesystem.
     </div>
@@ -122,7 +124,7 @@
           <span>Per-Tool Telemetry Breakdown</span>
           <span class="pill" id="toolStatsPill">0 active tools</span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Tool</th><th>Calls</th><th>Errors</th><th>Total Resp</th><th>Max Resp</th><th>Truncated</th></tr></thead>
             <tbody id="toolStatsBody"><tr><td colspan="6" class="muted">No tool calls recorded yet.</td></tr></tbody>
@@ -132,7 +134,7 @@
 
       <div class="card">
         <h3><span>Recent Tool Calls</span></h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Time</th><th>Workspace</th><th>Tool</th><th>Status</th><th>Duration</th><th>Size</th><th>Detail</th></tr></thead>
             <tbody id="callsBody"><tr><td colspan="7" class="muted">No tool calls yet.</td></tr></tbody>
@@ -190,7 +192,7 @@
           <button id="genAgentLinkBtn" class="primary" type="button">Generate Link</button>
         </div>
         <div class="err-msg" id="agentLinkOut"></div>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>ID</th><th>Role</th><th>Created</th><th>Action</th></tr></thead>
             <tbody id="agentLinksBody"><tr><td colspan="4" class="muted">No scoped links yet.</td></tr></tbody>
@@ -279,7 +281,7 @@
         <div class="card full" id="oauthCard">
           <h3><span>OAuth Clients &amp; Pending Requests</span></h3>
           <div id="oauthPending" class="pending-list"></div>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
             <table>
               <thead><tr><th>Client ID</th><th>Name</th><th>Method</th><th>Active Tokens</th><th>Action</th></tr></thead>
               <tbody id="oauthBody"><tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr></tbody>
@@ -323,7 +325,7 @@
           <span>Background Shell Jobs</span>
           <span class="pill" id="jobsCountPill">0 jobs</span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>ID</th><th>Workspace</th><th>Command</th><th>Status</th><th>Action</th></tr></thead>
             <tbody id="jobsBody"><tr><td colspan="5" class="muted">No background jobs.</td></tr></tbody>
@@ -336,7 +338,7 @@
           <span>Active LSP Servers</span>
           <span class="pill" id="lspCountPill">0 active</span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Workspace</th><th>Language</th><th>Binary</th><th>Idle</th></tr></thead>
             <tbody id="lspBody"><tr><td colspan="4" class="muted">No active LSP servers (enable LSP Diagnostics in Workspaces &amp; Security).</td></tr></tbody>
@@ -380,7 +382,7 @@
             <span class="pill" id="swPoolPill">0 workers</span>
           </span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Worker</th><th>Role</th><th>Status</th><th>Task</th><th>Calls / Err</th><th>Actions</th></tr></thead>
             <tbody id="swPoolBody"><tr><td colspan="6" class="muted">No workers registered.</td></tr></tbody>
@@ -396,7 +398,7 @@
             <span class="pill" id="swAccPill">0 profiles</span>
           </span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Profile</th><th>Mode</th><th>Cookies</th><th>Status</th><th>Issues</th></tr></thead>
             <tbody id="swAccPoolBody"><tr><td colspan="5" class="muted">No cookie profiles found.</td></tr></tbody>
@@ -425,7 +427,7 @@
             <tbody id="swHandoffBody"><tr><td colspan="5" class="muted">No handoff checkpoints.</td></tr></tbody>
           </table>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Trace</th><th>Account</th><th>Tier</th><th>Depth</th><th>Reason</th></tr></thead>
             <tbody id="swAuditBody"><tr><td colspan="5" class="muted">No routing audit entries yet.</td></tr></tbody>
@@ -443,7 +445,7 @@
         </h3>
         <div id="swDagView" class="dag-grid" aria-label="Task dependency graph"></div>
         <div id="swDagDetail" class="muted" style="margin:6px 0 10px">Click a node to inspect status, branch, and dependencies.</div>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Item</th><th>Type</th><th>Owner / Route</th><th>Status</th><th>Action</th></tr></thead>
             <tbody id="swApprovalBody"><tr><td colspan="5" class="muted">No pending approvals.</td></tr></tbody>
@@ -460,7 +462,7 @@
             <button id="swDlqPurgeBtn" type="button">Purge</button>
           </span>
         </h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Task</th><th>Area</th><th>Agent</th><th>Reason / Note</th><th>Action</th></tr></thead>
             <tbody id="swDlqBody"><tr><td colspan="5" class="muted">No failed tasks in DLQ.</td></tr></tbody>
@@ -535,7 +537,7 @@
           <input type="text" id="swNewNoteInput" placeholder="Short note...">
           <button id="swAddTaskBtn" class="primary" type="button">Add Task</button>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Data table">
           <table>
             <thead><tr><th>Task</th><th>Area</th><th>Status</th><th>Agent</th><th>Branch</th><th>Prio</th><th>Actions</th></tr></thead>
             <tbody id="swBoardBody"><tr><td colspan="7" class="muted">No tasks in board.</td></tr></tbody>

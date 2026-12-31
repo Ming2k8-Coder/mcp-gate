@@ -1153,7 +1153,6 @@ body {
 }
 
 .kpi-card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--m3e-elev-2);
   border-color: color-mix(in srgb, var(--md-primary) 35%, var(--md-outline-variant));
 }
@@ -1200,13 +1199,12 @@ button.primary:hover:not(:disabled),
 
 button:hover:not(:disabled),
 .btn:hover:not(:disabled) {
-  transform: translateY(-1px);
   background: var(--md-surface-highest);
 }
 
 button:active:not(:disabled),
 .btn:active:not(:disabled) {
-  transform: scale(0.96);
+  background: var(--md-surface-high);
 }
 
 button:focus-visible,
@@ -1324,5 +1322,168 @@ tbody tr:hover {
   .dag-node:hover,
   .swarm-node:hover {
     transform: none;
+  }
+}
+
+/* ==========================================================================
+   Modern Web Guidance compliance layer:
+   - Native browser UI theming (accent-color, scrollbar-color + fallback)
+   - Skip link & accessible visually-hidden utility
+   - Non-color-only active tab indicator (WCAG 1.4.1)
+   - Sticky responsive table headers & container query support
+   - Toast dismiss button & hover/focus pause UX
+   - Forced Colors Mode (Windows High Contrast) fallbacks
+   ========================================================================== */
+:root {
+  accent-color: var(--md-primary);
+  scrollbar-color: var(--md-outline-variant) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .scroller,
+  .table-wrap {
+    scrollbar-width: auto;
+  }
+  .scroller::-webkit-scrollbar,
+  .table-wrap::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  .scroller::-webkit-scrollbar-thumb,
+  .table-wrap::-webkit-scrollbar-thumb {
+    background: var(--md-outline-variant);
+    border-radius: 999px;
+  }
+  .scroller::-webkit-scrollbar-track,
+  .table-wrap::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+.visually-hidden:not(:focus):not(:active) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus {
+  position: fixed;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 9999;
+  padding: 0.55rem 1rem;
+  border-radius: var(--m3e-radius-pill);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  text-decoration: none;
+  font-weight: 600;
+  outline: 2px solid var(--md-on-surface);
+  outline-offset: 2px;
+}
+
+/* Non-color-only active tab indicator (survives forced-colors & color-blindness) */
+.nav-item {
+  position: relative;
+}
+
+.nav-item[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 24%;
+  inset-inline-start: 0.35rem;
+  border-inline-start: 3px solid var(--md-primary);
+  border-radius: 999px;
+}
+
+/* Sticky table headers inside keyboard-scrollable container */
+.table-wrap {
+  container-type: inline-size;
+  overflow: auto;
+  max-block-size: min(460px, 72vh);
+}
+
+.table-wrap:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+.table-wrap table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table-wrap thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+/* Accessible toast layout & close control */
+.sw-toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sw-toast-close {
+  flex: none;
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding: 0;
+  line-height: 1;
+  font-size: 1.05rem;
+  background: transparent;
+  border-color: transparent;
+}
+
+.sw-toast-close:hover:not(:disabled) {
+  background: var(--md-surface-high);
+  border-color: var(--md-outline-variant);
+}
+
+/* Opt-in spatial motion strictly when user has no reduced-motion preference */
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover,
+  .kpi-card:hover {
+    transform: translateY(-2px);
+  }
+  button:hover:not(:disabled),
+  .btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  button:active:not(:disabled),
+  .btn:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+/* Forced Colors Mode (Windows High Contrast) safety */
+@media (forced-colors: active) {
+  .card,
+  .kpi-card,
+  .table-wrap,
+  .dag-col,
+  .dag-node,
+  .swarm-node,
+  .pill {
+    border: 1px solid CanvasText;
+  }
+  .nav-item[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .nav-item[aria-selected="true"]::after {
+    border-inline-start-color: Highlight;
+  }
+  button.primary,
+  .btn.primary {
+    border: 2px solid Highlight;
   }
 }

@@ -75,6 +75,8 @@
       wrap = document.createElement('div');
       wrap.id = 'swToastWrap';
       wrap.className = 'sw-toast-wrap';
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', 'Notifications');
       wrap.setAttribute('aria-live', 'polite');
       document.body.appendChild(wrap);
     }
@@ -85,12 +87,31 @@
     const wrap = ensureToastWrap();
     const el = document.createElement('div');
     el.className = 'sw-toast' + (variant ? ' sw-toast-' + variant : '');
-    el.innerHTML = `<div class="sw-toast-title">${esc(title)}</div>${body ? `<div class="sw-toast-body">${esc(body)}</div>` : ''}`;
+    el.innerHTML = `<div class="sw-toast-head"><div class="sw-toast-title">${esc(title)}</div><button type="button" class="sw-toast-close" aria-label="Dismiss notification">×</button></div>${body ? `<div class="sw-toast-body">${esc(body)}</div>` : ''}`;
     wrap.appendChild(el);
-    setTimeout(() => {
+
+    let timer = null;
+    const dismiss = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
       el.classList.add('sw-toast-out');
-      setTimeout(() => el.remove(), 260);
-    }, 4200);
+      setTimeout(() => el.remove(), 220);
+    };
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (el.matches(':hover') || el.contains(document.activeElement)) {
+          schedule();
+          return;
+        }
+        dismiss();
+      }, 4200);
+    };
+    el.querySelector('.sw-toast-close')?.addEventListener('click', dismiss);
+    el.addEventListener('pointerenter', () => { if (timer) { clearTimeout(timer); timer = null; } });
+    el.addEventListener('pointerleave', schedule);
+    el.addEventListener('focusin', () => { if (timer) { clearTimeout(timer); timer = null; } });
+    el.addEventListener('focusout', schedule);
+    schedule();
 
     if (desktopNotify && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
