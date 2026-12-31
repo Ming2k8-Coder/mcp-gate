@@ -589,7 +589,20 @@
   };
 
   const accRefreshBtn = document.getElementById('swAccRefreshBtn');
-  if (accRefreshBtn) accRefreshBtn.addEventListener('click', loadGeminiPool);
+  if (accRefreshBtn) {
+    accRefreshBtn.addEventListener('click', async () => {
+      accRefreshBtn.disabled = true;
+      try {
+        await fetch('/api/gemini/pool/refresh', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({}),
+        });
+      } catch (_) {}
+      await loadGeminiPool();
+      accRefreshBtn.disabled = false;
+    });
+  }
 
   const roleBtn = document.getElementById('gemRoleTemplateBtn');
   if (roleBtn) {
