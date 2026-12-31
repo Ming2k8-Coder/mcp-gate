@@ -242,3 +242,82 @@ func TestBoardEvidenceLinkingContract(t *testing.T) {
 		t.Fatalf("expected outputBytes in status output, got: %s", st)
 	}
 }
+
+func TestBoardCriteriaDefaultFailContract(t *testing.T) {
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	reg, _, _ := newTestRegistry(t)
+	callErr := func(payload map[string]any) (string, error) {
+		t.Helper()
+		raw, _ := json.Marshal(payload)
+		return reg.Call(context.Background(), "board", raw)
+	}
+	call := func(payload map[string]any) string {
+		t.Helper()
+		out, err := callErr(payload)
+		if err != nil {
+			t.Fatalf("board %v failed: %v", payload["action"], err)
+		}
+		return out
+	}
+
+	// Enqueue with pass=true must be forced to pass=false (default-FAIL contract).
+	enq := call(map[string]any{
+		"action": "enqueue", "task": "crit-1", "area": "general", "priority": 1,
+		"criteria": []map[string]any{
+			{"text": "go vet passes", "pass": true, "evidence": "premature"},
+			{"text": "unit tests pass"},
+		},
+	})
+	if strings.Contains(enq, `"pass":true`) || strings.Contains(enq, `"premature"`) {
+		t.Fatalf("expected enqueue to force default-FAIL criteria, got: %s", enq)
+	}
+	call(map[string]any{"action": "next", "agent": "worker-2", "wait_sec": 0})
+
+	validEv := map[string]any{
+		"commitSha":  "6e5846f",
+		"checkName":  "go-test-race",
+		"exitCode":   0,
+		"outputHash": "sha256:abcdef1234567890",
+	}
+
+	// Strict mode blocks done when criteria are still pass=false.
+	if _, err := callErr(map[string]any{
+		"action": "done", "agent": "worker-2", "task": "crit-1",
+		"require_evidence": true, "evidence": validEv,
+	}); err == nil {
+		t.Fatal("expected done to fail when criteria are pass=false")
+	}
+
+	// Strict mode blocks done when pass=true but evidence is missing on a criterion.
+	if _, err := callErr(map[string]any{
+		"action": "done", "agent": "worker-2", "task": "crit-1",
+		"require_evidence": true, "evidence": validEv,
+		"criteria": []map[string]any{
+			{"text": "go vet passes", "pass": true, "evidence": "go vet exit 0"},
+			{"text": "unit tests pass", "pass": true, "evidence": ""},
+		},
+	}); err == nil {
+		t.Fatal("expected done to fail when criterion evidence is missing")
+	}
+
+	// Strict mode succeeds when all criteria pass with evidence.
+	doneOut := call(map[string]any{
+		"action": "done", "agent": "worker-2", "task": "crit-1",
+		"require_evidence": true, "evidence": validEv,
+		"criteria": []map[string]any{
+			{"text": "go vet passes", "pass": true, "evidence": "go vet exit 0"},
+			{"text": "unit tests pass", "pass": true, "evidence": "go test -race exit 0"},
+		},
+	})
+	if !strings.Contains(doneOut, `"pass":true`) || !strings.Contains(doneOut, `"go vet exit 0"`) {
+		t.Fatalf("expected updated criteria in done output, got: %s", doneOut)
+	}
+
+	// Backward compatible: legacy task without criteria succeeds in strict mode with valid top-level evidence.
+	call(map[string]any{"action": "enqueue", "task": "legacy-1", "area": "general", "priority": 2})
+	call(map[string]any{"action": "next", "agent": "worker-2", "wait_sec": 0})
+	call(map[string]any{
+		"action": "done", "agent": "worker-2", "task": "legacy-1",
+		"require_evidence": true, "evidence": validEv,
+	})
+}

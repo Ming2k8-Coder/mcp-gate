@@ -70,21 +70,96 @@ func validateBoardEvidence(ev *boardEvidence, strict bool) error {
 	return nil
 }
 
+type boardCriterion struct {
+	Text     string `json:"text"`
+	Pass     bool   `json:"pass"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+func initBoardCriteria(criteria []boardCriterion) ([]boardCriterion, error) {
+	if len(criteria) == 0 {
+		return nil, nil
+	}
+	out := make([]boardCriterion, 0, len(criteria))
+	for i, c := range criteria {
+		text := strings.TrimSpace(c.Text)
+		if text == "" {
+			return nil, fmt.Errorf("criterion %d text is required", i+1)
+		}
+		// Default-FAIL contract: Initializer criteria always start with pass=false.
+		out = append(out, boardCriterion{Text: text, Pass: false})
+	}
+	return out, nil
+}
+
+func mergeBoardCriteria(existing, updates []boardCriterion) ([]boardCriterion, error) {
+	if len(updates) == 0 {
+		return existing, nil
+	}
+	if len(existing) == 0 {
+		out := make([]boardCriterion, 0, len(updates))
+		for i, u := range updates {
+			text := strings.TrimSpace(u.Text)
+			if text == "" {
+				return nil, fmt.Errorf("criterion %d text is required", i+1)
+			}
+			out = append(out, boardCriterion{
+				Text:     text,
+				Pass:     u.Pass,
+				Evidence: strings.TrimSpace(u.Evidence),
+			})
+		}
+		return out, nil
+	}
+	byText := make(map[string]boardCriterion, len(updates))
+	for _, u := range updates {
+		text := strings.TrimSpace(u.Text)
+		if text != "" {
+			byText[text] = u
+		}
+	}
+	out := make([]boardCriterion, len(existing))
+	copy(out, existing)
+	for i, c := range out {
+		if u, ok := byText[strings.TrimSpace(c.Text)]; ok {
+			out[i].Pass = u.Pass
+			out[i].Evidence = strings.TrimSpace(u.Evidence)
+		}
+	}
+	return out, nil
+}
+
+func validateBoardCriteria(criteria []boardCriterion, strict bool) error {
+	if !strict || len(criteria) == 0 {
+		return nil
+	}
+	for i, c := range criteria {
+		if !c.Pass {
+			return fmt.Errorf("criterion %d %q is not passing (pass=false)", i+1, c.Text)
+		}
+		if strings.TrimSpace(c.Evidence) == "" {
+			return fmt.Errorf("criterion %d %q is missing evidence", i+1, c.Text)
+		}
+	}
+	return nil
+}
+
 type boardTask struct {
-	Task      string         `json:"task"`
-	Area      string         `json:"area"`
-	Branch    string         `json:"branch,omitempty"`
-	File      string         `json:"file,omitempty"`
-	Note      string         `json:"note,omitempty"`
-	Priority  int            `json:"priority"`
-	Status    string         `json:"status"` // pending | claimed | done | failed
-	Agent     string         `json:"agent,omitempty"`
-	PR        string         `json:"pr,omitempty"`
-	Result    string         `json:"result,omitempty"`
-	Evidence  *boardEvidence `json:"evidence,omitempty"`
-	CreatedAt string         `json:"createdAt"`
-	UpdatedAt string         `json:"updatedAt"`
-	Heartbeat string         `json:"heartbeatAt,omitempty"`
+	Task      string           `json:"task"`
+	Area      string           `json:"area"`
+	Branch    string           `json:"branch,omitempty"`
+	File      string           `json:"file,omitempty"`
+	Note      string           `json:"note,omitempty"`
+	Priority  int              `json:"priority"`
+	Status    string           `json:"status"` // pending | claimed | done | failed
+	Agent     string           `json:"agent,omitempty"`
+	PR        string           `json:"pr,omitempty"`
+	Result    string           `json:"result,omitempty"`
+	Evidence  *boardEvidence   `json:"evidence,omitempty"`
+	Criteria  []boardCriterion `json:"criteria,omitempty"`
+	CreatedAt string           `json:"createdAt"`
+	UpdatedAt string           `json:"updatedAt"`
+	Heartbeat string           `json:"heartbeatAt,omitempty"`
 }
 
 type boardEvent struct {
