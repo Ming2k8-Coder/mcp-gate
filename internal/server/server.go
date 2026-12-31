@@ -162,11 +162,15 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/oauth/token" && r.Method == http.MethodPost:
 		s.handleOAuthToken(w, r)
 
-	case r.Method == http.MethodGet && (path == "/" || path == "/dashboard"):
-		security.ApplySecurityHeaders(w, true)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && (path == "/" || path == "/dashboard"):
+		isHTTPS := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+		security.ApplySecurityHeaders(w, isHTTPS)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if r.Method == http.MethodHead {
+			return
+		}
 		body := strings.Replace(dashboard.HTML, "__SWARM_GATE_ADMIN__", s.cfg.AdminSecret, 1)
 		_, _ = io.WriteString(w, body)
 	case r.Method == http.MethodGet && path == "/dashboard/style.css":
