@@ -43,6 +43,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "telemetry" {
 		os.Exit(runTelemetrySubcommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "demo" {
+		os.Exit(runDemoSubcommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && isDaemonSubcommand(os.Args[1]) {
 		os.Exit(runDaemonSubcommand(os.Args[1], os.Args[2:]))
 	}
