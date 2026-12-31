@@ -15,8 +15,8 @@
       "totalRespBytes": 14187,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 210,
-      "p95Us": 6375
+      "p50Us": 287,
+      "p95Us": 12775
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10462,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 6473,
-      "p95Us": 7433
+      "p50Us": 7505,
+      "p95Us": 14691
     },
     {
       "id": "S1_explore_symbol",
@@ -41,8 +41,8 @@
       "totalRespBytes": 2695,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 2778,
-      "p95Us": 3553
+      "p50Us": 4129,
+      "p95Us": 5134
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 652,
-      "p95Us": 1059
+      "p50Us": 764,
+      "p95Us": 1778
     },
     {
       "id": "S2_refactor_batched",
@@ -67,8 +67,8 @@
       "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 2044,
-      "p95Us": 2516
+      "p50Us": 2506,
+      "p95Us": 2863
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 704,
-      "p95Us": 1151
+      "p50Us": 904,
+      "p95Us": 1698
     },
     {
       "id": "S3_large_payload",
@@ -93,8 +93,8 @@
       "totalRespBytes": 21771,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 1208,
-      "p95Us": 4181
+      "p50Us": 1945,
+      "p95Us": 6691
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 220041,
-      "p95Us": 252466
+      "p50Us": 280069,
+      "p95Us": 310093
     },
     {
       "id": "S1_search_fair_share",
@@ -119,8 +119,8 @@
       "totalRespBytes": 3939,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 5344,
-      "p95Us": 6417
+      "p50Us": 6437,
+      "p95Us": 11483
     },
     {
       "id": "S3_slices_overlap",
@@ -132,8 +132,8 @@
       "totalRespBytes": 1053,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 313,
-      "p95Us": 334
+      "p50Us": 322,
+      "p95Us": 738
     },
     {
       "id": "S4_checks_full",
@@ -145,8 +145,8 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 193881,
-      "p95Us": 299352
+      "p50Us": 208420,
+      "p95Us": 296109
     },
     {
       "id": "S4_checks_fail_extract",
@@ -158,16 +158,20 @@
       "totalRespBytes": 401,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 167399,
-      "p95Us": 188528
+      "p50Us": 168966,
+      "p95Us": 174685
     }
   ],
   "protocol": {
-    "toolsCount": 25,
-    "toolsListBytes": 11931,
+    "toolsCount": 26,
+    "toolsListBytes": 13046,
     "sampleCallWireBytes": 621,
     "sampleCallBodyBytes": 502,
     "perToolSchemaBytes": [
+      {
+        "name": "gb_task",
+        "bytes": 1098
+      },
       {
         "name": "batch_search",
         "bytes": 901
@@ -194,7 +198,7 @@
       },
       {
         "name": "gate_board",
-        "bytes": 532
+        "bytes": 548
       },
       {
         "name": "git_worktree",

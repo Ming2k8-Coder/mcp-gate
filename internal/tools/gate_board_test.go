@@ -34,31 +34,137 @@ func TestBuildGateBoardArgs(t *testing.T) {
 	}
 }
 
+func TestNormalizeGateBoardSubArgs(t *testing.T) {
+	cases := []struct {
+		in, want []string
+	}{
+		{[]string{"tasks", "list"}, []string{"task", "list"}},
+		{[]string{"findings", "list"}, []string{"finding", "list"}},
+		{[]string{"task", "prove", "T-1", "--", "go", "test"}, []string{"task", "proof", "T-1", "--", "go", "test"}},
+		{[]string{"proof", "T-1", "--", "go", "test"}, []string{"task", "proof", "T-1", "--", "go", "test"}},
+		{[]string{"status"}, []string{"status"}},
+	}
+	for _, tc := range cases {
+		if got := normalizeGateBoardSubArgs(tc.in); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("normalizeGateBoardSubArgs(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestBuildGbTaskSubArgs(t *testing.T) {
+	prio := 1
+	cases := []struct {
+		name string
+		in   gbTaskArgs
+		want []string
+	}{
+		{
+			name: "list ready",
+			in:   gbTaskArgs{Action: "list", Ready: true, State: "todo", Kind: "code"},
+			want: []string{"task", "list", "--ready", "--state", "todo", "--kind", "code"},
+		},
+		{
+			name: "create full",
+			in: gbTaskArgs{
+				Action: "create", Agent: "planner", Title: "Fix bug", Desc: "details",
+				Kind: "code", Prio: &prio, Scope: []string{"a.go", "b.go"}, Dep: []string{"T-0"},
+				Proof: "go test ./...", NoAudit: true,
+			},
+			want: []string{"task", "create", "--title", "Fix bug", "--desc", "details", "--kind", "code", "--prio", "1", "--scope", "a.go,b.go", "--dep", "T-0", "--proof", "go test ./...", "--no-audit"},
+		},
+		{
+			name: "create omits prio when nil",
+			in:   gbTaskArgs{Action: "create", Agent: "planner", Title: "No prio"},
+			want: []string{"task", "create", "--title", "No prio"},
+		},
+		{
+			name: "proof",
+			in:   gbTaskArgs{Action: "proof", Agent: "coder-1", TaskID: "T-1", Cmd: []string{"go", "test", "./..."}},
+			want: []string{"task", "proof", "T-1", "--", "go", "test", "./..."},
+		},
+		{
+			name: "finish",
+			in:   gbTaskArgs{Action: "finish", Agent: "coder-1", TaskID: "T-1", Lease: "tok", NoFindingsVerified: true, Cmd: []string{"go", "test"}},
+			want: []string{"task", "finish", "--lease", "tok", "--no-findings-verified", "T-1", "--", "go", "test"},
+		},
+		{
+			name: "close",
+			in:   gbTaskArgs{Action: "close", Agent: "coder-1", TaskID: "T-1", NoFindingsVerified: true},
+			want: []string{"task", "close", "--no-findings-verified", "T-1"},
+		},
+		{
+			name: "release",
+			in:   gbTaskArgs{Action: "release", Agent: "coder-1", Lease: "tok-1"},
+			want: []string{"task", "release", "--lease", "tok-1"},
+		},
+		{
+			name: "block",
+			in:   gbTaskArgs{Action: "block", Agent: "coder-1", TaskID: "T-1", Reason: "waiting on API"},
+			want: []string{"task", "block", "--reason", "waiting on API", "T-1"},
+		},
+	}
+	for _, tc := range cases {
+		got, err := buildGbTaskSubArgs(tc.in)
+		if err != nil {
+			t.Fatalf("%s: unexpected err: %v", tc.name, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// Validation errors
+	if _, err := buildGbTaskSubArgs(gbTaskArgs{Action: "claim", TaskID: "T-1"}); err == nil || !strings.Contains(err.Error(), "agent is required") {
+		t.Fatalf("expected agent required error, got %v", err)
+	}
+	if _, err := buildGbTaskSubArgs(gbTaskArgs{Action: "proof", Agent: "coder-1", TaskID: "T-1"}); err == nil || !strings.Contains(err.Error(), "cmd is required") {
+		t.Fatalf("expected cmd required error, got %v", err)
+	}
+	if _, err := buildGbTaskSubArgs(gbTaskArgs{Action: "prove", Agent: "coder-1", TaskID: "T-1"}); err == nil || !strings.Contains(err.Error(), "unknown gb_task action") {
+		t.Fatalf("expected unknown action error, got %v", err)
+	}
+}
+
+func TestEnrichGbTaskOutput(t *testing.T) {
+	created := enrichGbTaskOutput("create", "", "planner", `{"id":"T-abc","state":"todo"}`)
+	if !strings.Contains(created, `"next":"gb_task({\"action\":\"claim\",\"task_id\":\"T-abc\",\"agent\":\"planner\"})"`) {
+		t.Fatalf("expected create next hint with extracted id, got %s", created)
+	}
+	claimed := enrichGbTaskOutput("claim", "T-abc", "coder-1", `{"task_id":"T-abc","state":"claimed"}`)
+	if !strings.Contains(claimed, `"action\":\"finish\"`) || !strings.Contains(claimed, `"no_findings_verified\":true`) {
+		t.Fatalf("expected claim next hint for finish, got %s", claimed)
+	}
+	submitted := enrichGbTaskOutput("submit", "T-abc", "coder-1", "OK T-abc -> in_review")
+	if !strings.Contains(submitted, `next: call gb_task({"action":"close","task_id":"T-abc","agent":"coder-1","no_findings_verified":true})`) {
+		t.Fatalf("expected submit plain-text next hint, got %s", submitted)
+	}
+}
+
 func TestGateBoardErrorHint(t *testing.T) {
-	h := gateBoardErrorHint([]string{"task", "create", "--priority", "1"}, "flag provided but not defined: -priority")
-	if h == "" {
-		t.Fatalf("expected hint for unknown flag, got empty string")
+	h := gateBoardErrorHint([]string{"task", "create", "--priority", "1"}, "coder-1", "flag provided but not defined: -priority")
+	if !strings.Contains(h, "gb_task") {
+		t.Fatalf("expected gb_task hint for raw task flag error, got %q", h)
 	}
-	if got := gateBoardErrorHint([]string{"task", "done", "T-1"}, `error: unknown task subcommand "done"`); got == "" {
-		t.Fatalf("expected hint for unknown task subcommand done")
+	if got := gateBoardErrorHint([]string{"task", "prove", "T-1"}, "coder-1", `error: unknown task subcommand "prove"`); !strings.Contains(got, "gb_task") {
+		t.Fatalf("expected gb_task hint for unknown task subcommand prove, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, "error: usage: task proof [--no-cache] <task-id> -- <argv...>"); got == "" {
-		t.Fatalf("expected hint for task proof usage")
+	if got := gateBoardErrorHint([]string{"task", "submit", "T-42"}, "coder-1", "error: constraint failed: ERR_TASK_PROOF_REQUIRED: code task requires fresh passing executable proof"); !strings.Contains(got, `"task_id":"T-42"`) || !strings.Contains(got, `"action":"finish"`) {
+		t.Fatalf("expected pre-filled finish/proof MCP hint for ERR_TASK_PROOF_REQUIRED, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, `error: run proof: exec: "--no-findings-verified": executable file not found in $PATH`); got == "" {
-		t.Fatalf("expected hint for run proof exec error")
+	if got := gateBoardErrorHint([]string{"task", "close", "T-42"}, "coder-1", "error: constraint failed: ERR_AUDIT_REQUIRED: task requires audit coverage"); !strings.Contains(got, `"no_findings_verified":true`) || !strings.Contains(got, `"task_id":"T-42"`) {
+		t.Fatalf("expected pre-filled close MCP hint for ERR_AUDIT_REQUIRED, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"task", "create"}, "error: --agent or GATE_BOARD_AGENT is required"); got == "" {
-		t.Fatalf("expected hint for missing agent error")
+	if got := gateBoardErrorHint([]string{"task", "close", "T-42"}, "coder-1", "error: constraint failed: ERR_INVALID_TASK_TRANSITION (1811)"); !strings.Contains(got, `"action":"show"`) {
+		t.Fatalf("expected show hint for ERR_INVALID_TASK_TRANSITION, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"task", "create"}, "error: executable proof required for critical/high/perf/bug/security"); got == "" {
-		t.Fatalf("expected hint for executable proof required")
+	if got := gateBoardErrorHint([]string{"task", "proof", "T-1"}, "coder-1", `error: run proof: exec: "-cmd": executable file not found in $PATH`); !strings.Contains(got, `gb_task({"action":"proof"`) {
+		t.Fatalf("expected gb_task proof hint for run proof exec error, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"tasks", "list"}, `error: unknown command "tasks"`); !strings.Contains(got, "task <create|split|lint|") || !strings.Contains(got, "finding <open|list|show|submit|resolve>") {
-		t.Fatalf("expected updated command list hint for unknown command tasks, got %q", got)
+	if got := gateBoardErrorHint([]string{"task", "create"}, "", "error: --agent or GATE_BOARD_AGENT is required"); !strings.Contains(got, `"agent":"coder-1"`) {
+		t.Fatalf("expected agent hint for missing agent error, got %q", got)
 	}
-	if got := gateBoardErrorHint([]string{"task", "close", "T-1"}, "ERR_TASK_PROOF_REQUIRED"); got != "" {
-		t.Fatalf("expected no flag hint for gate block error, got %q", got)
+	if got := gateBoardErrorHint([]string{"tasks", "list"}, "", `error: unknown command "tasks"`); !strings.Contains(got, "gb_task") || !strings.Contains(got, "gate_board") {
+		t.Fatalf("expected hybrid tool hint for unknown command tasks, got %q", got)
 	}
 }
 
@@ -66,6 +172,7 @@ func TestFormatGateBoardErrorIncludesStdoutDetails(t *testing.T) {
 	err := formatGateBoardError(
 		errors.New("exit status 2"),
 		[]string{"task", "create"},
+		"coder-1",
 		`{"ok":false,"lint":{"issues":[{"code":"SCOPE_OVERLAP","message":"scope overlaps T-123"}]}}`,
 		"error: task lint failed",
 	)

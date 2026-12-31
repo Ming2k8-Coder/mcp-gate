@@ -6,15 +6,65 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
 
+type gbTaskArgs struct {
+	Action             string   `json:"action"`
+	Agent              string   `json:"agent"`
+	TaskID             string   `json:"task_id"`
+	Title              string   `json:"title"`
+	Desc               string   `json:"desc"`
+	Kind               string   `json:"kind"`
+	Prio               *int     `json:"prio"`
+	Scope              []string `json:"scope"`
+	Dep                []string `json:"dep"`
+	Proof              string   `json:"proof"`
+	Cmd                []string `json:"cmd"`
+	NoFindingsVerified bool     `json:"no_findings_verified"`
+	NoAudit            bool     `json:"no_audit"`
+	Ready              bool     `json:"ready"`
+	State              string   `json:"state"`
+	Lease              string   `json:"lease"`
+	Reason             string   `json:"reason"`
+}
+
 func (r *Registry) gateBoardTools() []ToolDef {
 	return []ToolDef{
 		{
+			Name:        "gb_task",
+			Description: "Typed gate-board task ops (list|show|create|claim|proof|finish|submit|close|release|block).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"action":               map[string]any{"type": "string", "enum": []string{"list", "show", "create", "claim", "proof", "finish", "submit", "close", "release", "block"}},
+					"agent":                map[string]any{"type": "string", "description": "Required for writes"},
+					"task_id":              map[string]any{"type": "string"},
+					"title":                map[string]any{"type": "string"},
+					"desc":                 map[string]any{"type": "string"},
+					"kind":                 map[string]any{"type": "string", "enum": []string{"code", "audit", "chore", "docs"}},
+					"prio":                 map[string]any{"type": "integer"},
+					"scope":                map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"dep":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"proof":                map[string]any{"type": "string"},
+					"cmd":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Argv for proof/finish"},
+					"no_findings_verified": map[string]any{"type": "boolean"},
+					"no_audit":             map[string]any{"type": "boolean"},
+					"ready":                map[string]any{"type": "boolean"},
+					"state":                map[string]any{"type": "string"},
+					"lease":                map[string]any{"type": "string"},
+					"reason":               map[string]any{"type": "string"},
+				},
+				"required": []string{"action"},
+			},
+			Write: false,
+			Run:   r.runGbTask,
+		},
+		{
 			Name:        "gate_board",
-			Description: "Run gate-board CLI (task|finding|cov|status; --prio/--desc/--scope/--proof).",
+			Description: "Run gate-board CLI for status|sync|finding|cov|review|lease|init (use gb_task for task ops).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -27,6 +77,197 @@ func (r *Registry) gateBoardTools() []ToolDef {
 			Write: false,
 			Run:   r.runGateBoard,
 		},
+	}
+}
+
+func normalizeGateBoardSubArgs(subArgs []string) []string {
+	if len(subArgs) == 0 {
+		return subArgs
+	}
+	out := append([]string(nil), subArgs...)
+	switch out[0] {
+	case "tasks":
+		out[0] = "task"
+	case "findings":
+		out[0] = "finding"
+	case "proof", "prove":
+		if len(out) >= 2 && strings.HasPrefix(out[1], "T-") {
+			out = append([]string{"task", "proof"}, out[1:]...)
+		}
+	}
+	if len(out) >= 2 && out[0] == "task" && out[1] == "prove" {
+		out[1] = "proof"
+	}
+	return out
+}
+
+func buildGbTaskSubArgs(a gbTaskArgs) ([]string, error) {
+	act := strings.TrimSpace(a.Action)
+	agent := strings.TrimSpace(a.Agent)
+	tid := strings.TrimSpace(a.TaskID)
+
+	requireAgent := func() error {
+		if agent == "" {
+			return fmt.Errorf("agent is required for gb_task(action=%q); next: retry gb_task with \"agent\":\"coder-1\"", act)
+		}
+		return nil
+	}
+	requireTaskID := func() error {
+		if tid == "" {
+			return fmt.Errorf("task_id is required for gb_task(action=%q); next: call gb_task({\"action\":\"list\"}) to find task_id", act)
+		}
+		return nil
+	}
+
+	switch act {
+	case "list":
+		out := []string{"task", "list"}
+		if a.Ready {
+			out = append(out, "--ready")
+		}
+		if s := strings.TrimSpace(a.State); s != "" {
+			out = append(out, "--state", s)
+		}
+		if k := strings.TrimSpace(a.Kind); k != "" {
+			out = append(out, "--kind", k)
+		}
+		return out, nil
+
+	case "show":
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		return []string{"task", "show", tid}, nil
+
+	case "create":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		title := strings.TrimSpace(a.Title)
+		if title == "" {
+			return nil, fmt.Errorf("title is required for gb_task(action=\"create\")")
+		}
+		out := []string{"task", "create", "--title", title}
+		if d := strings.TrimSpace(a.Desc); d != "" {
+			out = append(out, "--desc", d)
+		}
+		if k := strings.TrimSpace(a.Kind); k != "" {
+			out = append(out, "--kind", k)
+		}
+		if a.Prio != nil {
+			out = append(out, "--prio", strconv.Itoa(*a.Prio))
+		}
+		if len(a.Scope) > 0 {
+			out = append(out, "--scope", strings.Join(a.Scope, ","))
+		}
+		if len(a.Dep) > 0 {
+			out = append(out, "--dep", strings.Join(a.Dep, ","))
+		}
+		if p := strings.TrimSpace(a.Proof); p != "" {
+			out = append(out, "--proof", p)
+		}
+		if a.NoAudit {
+			out = append(out, "--no-audit")
+		}
+		return out, nil
+
+	case "claim":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		return []string{"task", "claim", tid}, nil
+
+	case "proof":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		if len(a.Cmd) == 0 {
+			return nil, fmt.Errorf("cmd is required for gb_task(action=\"proof\"); next: pass \"cmd\":[\"<bin>\",\"<arg>...\"]")
+		}
+		out := []string{"task", "proof", tid, "--"}
+		out = append(out, a.Cmd...)
+		return out, nil
+
+	case "finish":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		if len(a.Cmd) == 0 {
+			return nil, fmt.Errorf("cmd is required for gb_task(action=\"finish\"); next: pass \"cmd\":[\"<bin>\",\"<arg>...\"]")
+		}
+		out := []string{"task", "finish"}
+		if l := strings.TrimSpace(a.Lease); l != "" {
+			out = append(out, "--lease", l)
+		}
+		if a.NoFindingsVerified {
+			out = append(out, "--no-findings-verified")
+		}
+		out = append(out, tid, "--")
+		out = append(out, a.Cmd...)
+		return out, nil
+
+	case "submit":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		out := []string{"task", "submit"}
+		if l := strings.TrimSpace(a.Lease); l != "" {
+			out = append(out, "--lease", l)
+		}
+		out = append(out, tid)
+		return out, nil
+
+	case "close":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		out := []string{"task", "close"}
+		if a.NoFindingsVerified {
+			out = append(out, "--no-findings-verified")
+		}
+		out = append(out, tid)
+		return out, nil
+
+	case "release":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		lease := strings.TrimSpace(a.Lease)
+		if lease == "" {
+			return nil, fmt.Errorf("lease is required for gb_task(action=\"release\"); next: pass \"lease\":\"<token>\" from claim output")
+		}
+		return []string{"task", "release", "--lease", lease}, nil
+
+	case "block":
+		if err := requireAgent(); err != nil {
+			return nil, err
+		}
+		if err := requireTaskID(); err != nil {
+			return nil, err
+		}
+		reason := strings.TrimSpace(a.Reason)
+		if reason == "" {
+			return nil, fmt.Errorf("reason is required for gb_task(action=\"block\")")
+		}
+		return []string{"task", "block", "--reason", reason, tid}, nil
+
+	default:
+		return nil, fmt.Errorf("unknown gb_task action %q; valid actions: list|show|create|claim|proof|finish|submit|close|release|block", act)
 	}
 }
 
@@ -50,6 +291,55 @@ func buildGateBoardArgs(repoPath, agent string, raw bool, subArgs []string) ([]s
 	return out, nil
 }
 
+func (r *Registry) execGateBoardCLI(ctx context.Context, repoPath, agent string, raw bool, subArgs []string) (string, error) {
+	argv, err := buildGateBoardArgs(repoPath, agent, raw, subArgs)
+	if err != nil {
+		return "", err
+	}
+	bin, err := exec.LookPath("gate-board")
+	if err != nil {
+		return "", fmt.Errorf("gate-board binary not found on PATH: %w", err)
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, bin, argv...)
+	cmd.Dir = repoPath
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	out := strings.TrimSpace(stdout.String())
+	errOut := strings.TrimSpace(stderr.String())
+	if runErr != nil {
+		return "", formatGateBoardError(runErr, subArgs, agent, out, errOut)
+	}
+	if out == "" {
+		return errOut, nil
+	}
+	return out, nil
+}
+
+func (r *Registry) runGbTask(ctx context.Context, raw json.RawMessage) (string, error) {
+	ws, err := r.workspaceOf(ctx)
+	if err != nil {
+		return "", err
+	}
+	a, err := decodeArgs[gbTaskArgs](raw)
+	if err != nil {
+		return "", err
+	}
+	subArgs, err := buildGbTaskSubArgs(a)
+	if err != nil {
+		return "", err
+	}
+	out, err := r.execGateBoardCLI(ctx, ws.Path, a.Agent, false, subArgs)
+	if err != nil {
+		return "", err
+	}
+	return enrichGbTaskOutput(a.Action, a.TaskID, a.Agent, out), nil
+}
+
 func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
@@ -63,35 +353,72 @@ func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (strin
 	if err != nil {
 		return "", err
 	}
-	argv, err := buildGateBoardArgs(ws.Path, a.Agent, a.Raw, a.Args)
-	if err != nil {
-		return "", err
-	}
-	bin, err := exec.LookPath("gate-board")
-	if err != nil {
-		return "", fmt.Errorf("gate-board binary not found on PATH: %w", err)
-	}
-
-	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, bin, argv...)
-	cmd.Dir = ws.Path
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	runErr := cmd.Run()
-	out := strings.TrimSpace(stdout.String())
-	errOut := strings.TrimSpace(stderr.String())
-	if runErr != nil {
-		return "", formatGateBoardError(runErr, a.Args, out, errOut)
-	}
-	if out == "" {
-		return errOut, nil
-	}
-	return out, nil
+	normArgs := normalizeGateBoardSubArgs(a.Args)
+	return r.execGateBoardCLI(ctx, ws.Path, a.Agent, a.Raw, normArgs)
 }
 
-func formatGateBoardError(runErr error, subArgs []string, out, errOut string) error {
+func gbTaskNextStep(action, taskID, agent string) string {
+	tid := strings.TrimSpace(taskID)
+	if tid == "" {
+		tid = "<task-id>"
+	}
+	ag := strings.TrimSpace(agent)
+	if ag == "" {
+		ag = "coder-1"
+	}
+	switch action {
+	case "create":
+		return fmt.Sprintf(`gb_task({"action":"claim","task_id":%q,"agent":%q})`, tid, ag)
+	case "claim":
+		return fmt.Sprintf(`gb_task({"action":"finish","task_id":%q,"agent":%q,"cmd":["<test-cmd>"],"no_findings_verified":true})`, tid, ag)
+	case "proof":
+		return fmt.Sprintf(`gb_task({"action":"submit","task_id":%q,"agent":%q})`, tid, ag)
+	case "submit":
+		return fmt.Sprintf(`gb_task({"action":"close","task_id":%q,"agent":%q,"no_findings_verified":true})`, tid, ag)
+	default:
+		return ""
+	}
+}
+
+func enrichGbTaskOutput(action, taskID, agent, out string) string {
+	if out == "" {
+		return out
+	}
+	if strings.HasPrefix(out, "{") {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(out), &obj); err == nil {
+			if taskID == "" {
+				if id, ok := obj["id"].(string); ok && id != "" {
+					taskID = id
+				} else if id, ok := obj["task_id"].(string); ok && id != "" {
+					taskID = id
+				}
+			}
+			if next := gbTaskNextStep(action, taskID, agent); next != "" {
+				obj["next"] = next
+				if b, err := json.Marshal(obj); err == nil {
+					return string(b)
+				}
+			}
+		}
+		return out
+	}
+	if next := gbTaskNextStep(action, taskID, agent); next != "" {
+		return out + "\nnext: call " + next
+	}
+	return out
+}
+
+func extractTaskID(subArgs []string) string {
+	for _, a := range subArgs {
+		if strings.HasPrefix(a, "T-") {
+			return a
+		}
+	}
+	return "<task-id>"
+}
+
+func formatGateBoardError(runErr error, subArgs []string, agent, out, errOut string) error {
 	var parts []string
 	if errOut != "" {
 		parts = append(parts, errOut)
@@ -100,35 +427,50 @@ func formatGateBoardError(runErr error, subArgs []string, out, errOut string) er
 		parts = append(parts, truncateRunes(out, 2000))
 	}
 	msg := strings.Join(parts, "\n")
-	hint := gateBoardErrorHint(subArgs, msg)
+	hint := gateBoardErrorHint(subArgs, agent, msg)
 	if msg != "" {
 		return fmt.Errorf("gate-board failed: %w: %s%s", runErr, msg, hint)
 	}
 	return fmt.Errorf("gate-board failed: %w%s", runErr, hint)
 }
 
-func gateBoardErrorHint(subArgs []string, errMsg string) string {
+func gateBoardErrorHint(subArgs []string, agent, errMsg string) string {
 	lower := strings.ToLower(errMsg)
-	if strings.Contains(lower, "unknown task subcommand") && (strings.Contains(lower, `"done"`) || strings.Contains(lower, `"complete"`)) {
-		return "\ntip: use [\"task\",\"close\",\"<task-id>\"] (or [\"task\",\"submit\",\"<task-id>\"] for audited tasks)"
+	tid := extractTaskID(subArgs)
+	ag := strings.TrimSpace(agent)
+	if ag == "" {
+		ag = "coder-1"
+	}
+
+	if strings.Contains(lower, "err_task_proof_required") {
+		return fmt.Sprintf("\nnext: call gb_task({\"action\":\"finish\",\"task_id\":%q,\"agent\":%q,\"cmd\":[\"<test-cmd>\"],\"no_findings_verified\":true}) or gb_task({\"action\":\"proof\",\"task_id\":%q,\"agent\":%q,\"cmd\":[\"<test-cmd>\"]})", tid, ag, tid, ag)
+	}
+	if strings.Contains(lower, "err_audit_required") {
+		return fmt.Sprintf("\nnext: call gb_task({\"action\":\"close\",\"task_id\":%q,\"agent\":%q,\"no_findings_verified\":true}) if zero findings, or link verified findings first", tid, ag)
+	}
+	if strings.Contains(lower, "err_invalid_task_transition") {
+		return fmt.Sprintf("\nnext: call gb_task({\"action\":\"show\",\"task_id\":%q}) to check state (flow: claim -> proof -> submit -> close, or claim -> finish)", tid)
+	}
+	if strings.Contains(lower, "unknown task subcommand") {
+		return "\nnext: use gb_task with action in [list,show,create,claim,proof,finish,submit,close,release,block]"
 	}
 	if strings.Contains(lower, "gate_board_agent is required") || strings.Contains(lower, "--agent or gate_board_agent") {
-		return "\ntip: pass \"agent\":\"<id>\" (e.g. \"agent\":\"coder-1\" or \"planner\") on mutating gate_board calls"
+		return "\nnext: retry with top-level JSON field \"agent\":\"coder-1\" on mutating gb_task/gate_board calls"
 	}
 	if strings.Contains(lower, "usage: task proof") || strings.Contains(lower, "run proof: exec:") {
-		return "\ntip: task proof syntax is [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",\"<args...>\"]; do not pass task close/finish flags like --no-findings-verified to task proof"
+		return fmt.Sprintf("\nnext: call gb_task({\"action\":\"proof\",\"task_id\":%q,\"agent\":%q,\"cmd\":[\"<bin>\",\"<arg>...\"]})", tid, ag)
 	}
 	if strings.Contains(lower, "executable proof required") {
-		return "\ntip: pass --proof \"<cmd>\" when creating or record proof via [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",...] before closing"
+		return "\nnext: pass \"proof\":\"<cmd>\" in gb_task({\"action\":\"create\",...}) or run gb_task({\"action\":\"proof\",...}) before closing"
 	}
 	if !strings.Contains(lower, "flag provided but not defined") && !strings.Contains(lower, "unknown command") {
 		return ""
 	}
-	if len(subArgs) >= 2 && subArgs[0] == "task" && subArgs[1] == "create" {
-		return "\ntip: task create flags are --kind, --prio (not --priority), --title, --desc (not --description), --scope, --dep, --proof, --no-audit"
+	if len(subArgs) >= 1 && subArgs[0] == "task" {
+		return "\nnext: use gb_task({\"action\":\"...\"}) instead of raw task flags"
 	}
 	if len(subArgs) >= 2 && subArgs[0] == "finding" && subArgs[1] == "resolve" {
-		return "\ntip: finding resolve flags are --decision <confirm|reject|modify|defer>, --rationale <text>, [--as-human] <id>"
+		return "\nnext: call gate_board({\"args\":[\"finding\",\"resolve\",\"--decision\",\"confirm\",\"--rationale\",\"<text>\",\"<finding-id>\"],\"agent\":\"coder-1\"})"
 	}
-	return "\ntip: valid commands are status, sync, task <create|split|lint|list|show|claim|release|proof|finish|link-finding|submit|close|archive|unarchive|block|unblock|hint>, finding <open|list|show|submit|resolve>, cov, review, rebuttal, review-pack, lease, serve, init"
+	return "\nnext: use gb_task for task ops, or gate_board with args starting with status|sync|finding|cov|review|rebuttal|review-pack|lease|serve|init"
 }

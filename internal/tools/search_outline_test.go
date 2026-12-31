@@ -213,7 +213,7 @@ jobs:
 
 func TestSchemaSizeBudget(t *testing.T) {
 	const (
-		maxFullBytes = 12 * 1024 // 12 KB
+		maxFullBytes = 13 * 1024 // 13 KB (26 tools incl. gb_task)
 		maxFastBytes = 6 * 1024  // 6 KB
 	)
 
