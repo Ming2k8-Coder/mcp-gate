@@ -14,10 +14,10 @@ Turn local repositories, multiple AI accounts (Gemini Web, Gemini API, Claude, C
 Single-agent MCP bridges waste round-trips and stall whenever one account hits rate limits. **swarm-gate** pairs a low-round-trip, permissioned MCP tool surface with multi-account swarm coordination:
 
 - **27 token-efficient MCP tools** *(14 KiB schema budget)*: batched reads/searches (`read_slices`, `batch_search`, `quick_outline`), atomic multi-file edits (`apply_edits` with `dryRun`/`diff`/`verify`), parallel checks (`run_checks`), RTK-style output compaction (`compactCommandOutput`), `git_commit`, `git_worktree`, `gh_pr`, `patch_rollback`, `board`, and `worker_pool`.
-- **Two-tier NAT-style identity (`endpoint:agent`)**: multiplex multiple virtual agents (`fe-1`, `be-1`, `qa-1`, `rev-1`, `leader`) behind one public MCP link (`gem-1:fe-1`, `gem-2:be-1`) with scoped `mcpag_...` tokens, `readOnly`/`allowShell` enforcement, and `EndpointNAT` concurrency caps.
+- **Two-tier NAT-style identity (`endpoint:agent`)**: multiplex multiple virtual agents (`fe-1`, `be-1`, `qa-1`, `rev-1`, `leader`) behind one public MCP link (`gem-1:fe-1`, `gem-2:be-1`) with scoped `swmag_...` tokens, `readOnly`/`allowShell` enforcement, and `EndpointNAT` concurrency caps.
 - **Built-in atomic coordination (`board` + `worker_pool`)**: cross-process `flock` task queue stored outside the git tree, role inference, rooms/DMs, branch-conflict skipping, `reap` (`dry_run`), auto-archiving JSONL, least-used worker scheduling, and cooldown/pause tracking without requiring vendor quota APIs.
 - **Material 3 Expressive (M3E) Orchestra Dashboard**: interactive live Overview diagram (click any node for status & quick actions), auto-discovered agent nodes, real-event packet animation, Scoped Agent Links generator/revoker, and internal `CallInternal` polling that never pollutes Recent Tool Calls.
-- **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `mcpag_...` tokens, `ProxyPool` rotation/cooldown (`MCP_GATE_PROXIES`), SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
+- **Security by default**: project folder jail, allowlist-only shell (no `/bin/sh -c` unless explicitly enabled), subprocess env scrubbing, OAuth consent gate accepting master or scoped `swmag_...` tokens, `ProxyPool` rotation/cooldown (`SWARM_GATE_PROXIES`), SSRF-safe `fetch_url`, and local-only `git_commit` (never pushes).
 - **Pure Go policy**: no external browser automation (Rod/CDP/Playwright) to act on Gemini Web — keep interactions pure Go HTTP/RPC.
 
 ### Efficiency & Comparison
@@ -48,8 +48,8 @@ flowchart LR
         IDEs["Local Hosts (stdio / cli)\nagy / omp / Claude / Cursor"]
     end
 
-    G1 -->|"HTTPS + OAuth / mcpag_*"| Edge["Cloudflare Tunnel / Tailscale Funnel / Nginx"]
-    G2 -->|"HTTPS + OAuth / mcpag_*"| Edge
+    G1 -->|"HTTPS + OAuth / swmag_*"| Edge["Cloudflare Tunnel / Tailscale Funnel / Nginx"]
+    G2 -->|"HTTPS + OAuth / swmag_*"| Edge
     Edge --> Srv["internal/server\n(MCP JSON-RPC, Auth, OAuth, Admin API)"]
     IDEs -->|"stdio --profile fast"| Reg["internal/tools (27 Tools)"]
     Srv --> Sec["internal/security\n(Auth, Scoped Tokens, EndpointNAT, Jail, Allowlist, SSRF)"]
@@ -175,7 +175,7 @@ GitHub Actions workflows are **manual-dispatch (`workflow_dispatch`)** to save m
 - `cmd/mcp-gate/` — CLI, daemon lifecycle (Unix/Windows), `stdio`, `snapshot`, `init`, `telemetry`.
 - `internal/server/` — HTTP/SSE/MCP JSON-RPC server, `auth_middleware.go`, `agent_links_api.go`, `swarm_api.go`, `gemini_api.go`.
 - `internal/tools/` — 27 MCP tools (`board`, `workers`, `sandbox_patch`, `worktree`, `gh_pr`, `gh_comments`, `gemini_*`, `compact_output`, files/search/edit/git/shell/LSP/skills).
-- `internal/security/` — Master & scoped `mcpag_*` tokens, `EndpointNAT`, OAuth store, jail, shell allowlist, SSRF fetch.
+- `internal/security/` — Master & scoped `swmag_*` tokens, `EndpointNAT`, OAuth store, jail, shell allowlist, SSRF fetch.
 - `internal/dashboard/` — Embedded M3E web UI (`index.html`, `style.css`, `app.js`, `app_overview.js`, `app_swarm.js`).
 - `internal/config/`, `internal/tunnel/`, `internal/adapters/`, `internal/snapshot/`, `internal/bench/`.
 

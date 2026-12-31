@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug or regression in mcp-gate
+description: Report a bug or regression in swarm-gate
 labels: ["bug"]
 body:
   - type: textarea

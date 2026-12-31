@@ -207,6 +207,7 @@ func main() {
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	dashURL := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
