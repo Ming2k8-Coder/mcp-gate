@@ -692,10 +692,11 @@ func (r *Registry) boardTools() []ToolDef {
 						return nil
 
 					case "purge-failed", "purge_failed":
+						targetTID := sanitizeBoardName(a.Task)
 						var purged []string
 						kept := make([]boardTask, 0, len(st.Tasks))
 						for _, t := range st.Tasks {
-							if t.Status == "failed" {
+							if t.Status == "failed" && (targetTID == "" || t.Task == targetTID) {
 								purged = append(purged, t.Task)
 								continue
 							}

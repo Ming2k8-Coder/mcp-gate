@@ -440,7 +440,7 @@
           }, `Retried ${task}`);
         } else if (act === 'purge') {
           swarmAction('board', {
-            action: 'done',
+            action: 'purge_failed',
             task,
             agent,
             note: 'Purged from DLQ inspector',
