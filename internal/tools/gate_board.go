@@ -29,6 +29,7 @@ type gbTaskArgs struct {
 	State              string   `json:"state"`
 	Lease              string   `json:"lease"`
 	Reason             string   `json:"reason"`
+	Claim              bool     `json:"claim"`
 }
 
 func (r *Registry) gateBoardTools() []ToolDef {
@@ -56,6 +57,7 @@ func (r *Registry) gateBoardTools() []ToolDef {
 					"state":                map[string]any{"type": "string"},
 					"lease":                map[string]any{"type": "string"},
 					"reason":               map[string]any{"type": "string"},
+					"claim":                map[string]any{"type": "boolean", "description": "Auto-claim on create"},
 				},
 				"required": []string{"action"},
 			},
@@ -337,6 +339,17 @@ func (r *Registry) runGbTask(ctx context.Context, raw json.RawMessage) (string, 
 	if err != nil {
 		return "", err
 	}
+	if a.Action == "create" && a.Claim {
+		tid := extractJSONTaskID(out)
+		if tid == "" {
+			return "", fmt.Errorf("created task but could not parse task id to auto-claim: %s", truncateRunes(out, 500))
+		}
+		claimOut, claimErr := r.execGateBoardCLI(ctx, ws.Path, a.Agent, false, []string{"task", "claim", tid})
+		if claimErr != nil {
+			return "", fmt.Errorf("task %s created (state=todo) but auto-claim failed: %w", tid, claimErr)
+		}
+		return mergeCreateClaimOutput(out, claimOut, tid, a.Agent), nil
+	}
 	return enrichGbTaskOutput(a.Action, a.TaskID, a.Agent, out), nil
 }
 
@@ -407,6 +420,45 @@ func enrichGbTaskOutput(action, taskID, agent, out string) string {
 		return out + "\nnext: call " + next
 	}
 	return out
+}
+
+func extractJSONTaskID(raw string) string {
+	if !strings.HasPrefix(raw, "{") {
+		return ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return ""
+	}
+	if id, ok := obj["id"].(string); ok && id != "" {
+		return id
+	}
+	if id, ok := obj["task_id"].(string); ok && id != "" {
+		return id
+	}
+	return ""
+}
+
+func mergeCreateClaimOutput(createOut, claimOut, taskID, agent string) string {
+	var created map[string]any
+	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
+		return enrichGbTaskOutput("claim", taskID, agent, claimOut)
+	}
+	var claimed map[string]any
+	if err := json.Unmarshal([]byte(claimOut), &claimed); err == nil {
+		for _, k := range []string{"lease_token", "agent_id", "state", "expires_at"} {
+			if v, ok := claimed[k]; ok {
+				created[k] = v
+			}
+		}
+	}
+	if next := gbTaskNextStep("claim", taskID, agent); next != "" {
+		created["next"] = next
+	}
+	if b, err := json.Marshal(created); err == nil {
+		return string(b)
+	}
+	return claimOut
 }
 
 func extractTaskID(subArgs []string) string {

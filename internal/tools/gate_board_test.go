@@ -140,6 +140,20 @@ func TestEnrichGbTaskOutput(t *testing.T) {
 	}
 }
 
+func TestMergeCreateClaimOutput(t *testing.T) {
+	createOut := `{"id":"T-999","title":"Fix X","state":"todo"}`
+	claimOut := `{"task_id":"T-999","lease_token":"tok-abc","agent_id":"coder-1","state":"claimed","expires_at":123456}`
+	if gotID := extractJSONTaskID(createOut); gotID != "T-999" {
+		t.Fatalf("extractJSONTaskID = %q, want T-999", gotID)
+	}
+	merged := mergeCreateClaimOutput(createOut, claimOut, "T-999", "coder-1")
+	for _, want := range []string{`"id":"T-999"`, `"lease_token":"tok-abc"`, `"state":"claimed"`, `"action\":\"finish\"`, `"no_findings_verified\":true`} {
+		if !strings.Contains(merged, want) {
+			t.Fatalf("expected %s in merged output, got %s", want, merged)
+		}
+	}
+}
+
 func TestGateBoardErrorHint(t *testing.T) {
 	h := gateBoardErrorHint([]string{"task", "create", "--priority", "1"}, "coder-1", "flag provided but not defined: -priority")
 	if !strings.Contains(h, "gb_task") {
