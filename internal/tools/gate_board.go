@@ -112,6 +112,9 @@ func gateBoardErrorHint(subArgs []string, errMsg string) string {
 	if strings.Contains(lower, "unknown task subcommand") && (strings.Contains(lower, `"done"`) || strings.Contains(lower, `"complete"`)) {
 		return "\ntip: use [\"task\",\"close\",\"<task-id>\"] (or [\"task\",\"submit\",\"<task-id>\"] for audited tasks)"
 	}
+	if strings.Contains(lower, "gate_board_agent is required") || strings.Contains(lower, "--agent or gate_board_agent") {
+		return "\ntip: pass \"agent\":\"<id>\" (e.g. \"agent\":\"coder-1\" or \"planner\") on mutating gate_board calls"
+	}
 	if strings.Contains(lower, "usage: task proof") || strings.Contains(lower, "run proof: exec:") {
 		return "\ntip: task proof syntax is [\"task\",\"proof\",\"<task-id>\",\"--\",\"<cmd>\",\"<args...>\"]; do not pass task close/finish flags like --no-findings-verified to task proof"
 	}
