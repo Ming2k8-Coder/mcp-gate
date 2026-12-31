@@ -138,6 +138,7 @@ type Registry struct {
 
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
+	hooks     HookChain
 }
 
 // SetAllowAnyCwd enables dynamic per-call directory resolution via `cwd`
@@ -507,8 +508,30 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	ctx = context.WithValue(ctx, callMetricsCtxKey{}, metrics)
 
 	t0 := time.Now()
-	res, err := tool.Run(ctx, rawArgs)
+	hookEv := ToolCallEvent{Tool: name, Workspace: wsName, Args: rawArgs}
+	transformedArgs, hookErr := r.hooks.runPre(ctx, hookEv)
+	var res string
+	var err error
+	if hookErr != nil {
+		err = hookErr
+	} else {
+		rawArgs = transformedArgs
+		res, err = tool.Run(ctx, rawArgs)
+	}
 	elapsed := time.Since(t0)
+	hookEv.Args = rawArgs
+	hookEv.Elapsed = elapsed
+	if err != nil {
+		hookEv.Err = err
+		r.hooks.runOnError(ctx, hookEv)
+	} else {
+		hookEv.Output = res
+		res, err = r.hooks.runPost(ctx, hookEv)
+		if err != nil {
+			hookEv.Err = err
+			r.hooks.runOnError(ctx, hookEv)
+		}
+	}
 	ms := elapsed.Milliseconds()
 	us := elapsed.Microseconds()
 	detail := ""
