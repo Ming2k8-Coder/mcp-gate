@@ -203,6 +203,10 @@ func main() {
 	oauth := security.NewOAuthStore(cfg.OAuthFile)
 	tun := tunnel.NewManager(cfg)
 	srv := server.New(cfg, reg, oauth, tun)
+	if os.Getenv("SWARM_GATE_QUOTA_POLLER") != "0" {
+		srv.StartQuotaPoller(context.Background(), 5*time.Minute)
+		defer srv.StopQuotaPoller()
+	}
 
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),

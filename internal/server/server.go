@@ -253,6 +253,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGeminiHandoffPost(w, r)
 	case r.Method == http.MethodGet && path == "/api/gemini/audit":
 		s.handleGeminiAudit(w, r)
+	case r.Method == http.MethodGet && path == "/api/approvals":
+		s.handleApprovalsList(w, r)
+	case r.Method == http.MethodPost && path == "/api/approvals/decide":
+		s.handleApprovalsDecide(w, r)
 
 	case r.Method == http.MethodPost && path == "/call":
 		s.handleConvenienceCall(w, r)
