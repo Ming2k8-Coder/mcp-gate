@@ -23,7 +23,7 @@ Options:
   --project <dir>           Install into <dir>/.agents/plugins/swarm-gate or <dir>/.omp/mcp-gate
   --dest <dir>              Install into an explicit destination directory
   --profile <fast|full>     MCP tool profile in generated config (default: fast)
-  --binary <path>           Binary name or absolute path to embed (default: mcp-gate)
+  --binary <path>           Binary name or absolute path to embed (default: swarm-gate)
   --print                   Print rendered files to stdout without writing disk (chezmoi-friendly)
   --force                   Overwrite existing files in destination directory
   -h, --help                Show this help message

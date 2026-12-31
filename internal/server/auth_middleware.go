@@ -291,7 +291,7 @@ func renderOAuthMessagePage(w http.ResponseWriter, status int, title, msg string
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" href="/favicon.ico">
-<title>%s — mcp-gate</title><style>%s</style></head>
+<title>%s — swarm-gate</title><style>%s</style></head>
 <body><div class="card"><h2>%s</h2><p class="err">%s</p>%s</div></body></html>`,
 		html.EscapeString(title),
 		oauthPageCSS,
@@ -316,7 +316,7 @@ func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, err
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="icon" href="/favicon.ico">
-<title>Authorize mcp-gate</title><style>%s</style></head>
+<title>Authorize swarm-gate</title><style>%s</style></head>
 <body>
 <form method="POST" action="/oauth/authorize" class="card">
   <h2>Authorize AI Client</h2>

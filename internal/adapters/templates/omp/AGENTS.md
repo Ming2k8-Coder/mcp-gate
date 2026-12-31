@@ -1,6 +1,6 @@
 # swarm-gate Routing Rules (OMP)
 
-Prefer `mcp-gate` batched tools to minimize round-trips and keep context tight:
+Prefer `swarm-gate` batched tools to minimize round-trips and keep context tight:
 
 - **Search**: batch into ONE `batch_search` call (`text`, `regex`, `glob`, `fuzzy`, `symbol`, `related`, `git`). Lockfiles and minified/sourcemap files are auto-skipped.
 - **Inspect**: use `quick_outline` for structure and `read_slices` (`path:start-end` or `path::Sym1,Sym2`) to pull exact ranges across multiple files in one call.
