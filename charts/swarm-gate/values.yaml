@@ -1,0 +1,33 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/ming2k8-coder/swarm-gate
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: false
+  host: swarm-gate.example.com
+  className: ""
+
+config:
+  port: "8080"
+  tunnelMode: "none"
+  readOnly: "true"
+
+secret:
+  existingSecret: ""
+  token: "REPLACE_WITH_RANDOM_HEX_TOKEN"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
