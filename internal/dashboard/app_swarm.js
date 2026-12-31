@@ -10,6 +10,53 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 
+  const REFILL_RING_R = 9;
+  const REFILL_RING_C = 2 * Math.PI * REFILL_RING_R;
+
+  function parseResetMs(val) {
+    if (!val) return 0;
+    if (typeof val === 'number') return val > 1e12 ? val : val * 1000;
+    const ms = Date.parse(String(val));
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function formatRefillCountdown(resetAtMs, nowMs) {
+    if (!resetAtMs) return '';
+    const remSec = Math.max(0, Math.ceil((resetAtMs - (nowMs || Date.now())) / 1000));
+    if (remSec <= 0) return 'ready';
+    const h = Math.floor(remSec / 3600);
+    const m = Math.floor((remSec % 3600) / 60);
+    const s = remSec % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`;
+    return `${s}s`;
+  }
+
+  function renderRefillRing(percent, resetAtRaw, nowMs) {
+    const resetAtMs = parseResetMs(resetAtRaw);
+    const hasPct = typeof percent === 'number' && Number.isFinite(percent);
+    if (!hasPct && !resetAtMs) return '';
+    const clampedPct = hasPct ? Math.max(0, Math.min(100, percent)) : (resetAtMs > (nowMs || Date.now()) ? 0 : 100);
+    const offset = REFILL_RING_C * (1 - clampedPct / 100);
+    const cls = clampedPct <= 15 ? 'refill-ring-low' : clampedPct <= 45 ? 'refill-ring-warn' : '';
+    const label = resetAtMs ? formatRefillCountdown(resetAtMs, nowMs) : `${Math.round(clampedPct)}%`;
+    const title = resetAtMs ? `VxUbXb refill in ${label} (${Math.round(clampedPct)}%)` : `Quota remaining: ${Math.round(clampedPct)}%`;
+    const dataAttr = resetAtMs ? ` data-reset-at="${resetAtMs}"` : '';
+    return `<span class="refill-ring ${cls}"${dataAttr} title="${esc(title)}"><svg class="refill-ring-svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="refill-ring-track" cx="12" cy="12" r="${REFILL_RING_R}"/><circle class="refill-ring-fill" cx="12" cy="12" r="${REFILL_RING_R}" stroke-dasharray="${REFILL_RING_C.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"/></svg><span class="refill-ring-label">${esc(label)}</span></span>`;
+  }
+
+  setInterval(() => {
+    if (!document.getElementById('tab-swarm')) return;
+    const rings = document.querySelectorAll('.refill-ring[data-reset-at]');
+    if (!rings.length) return;
+    const nowMs = Date.now();
+    rings.forEach((el) => {
+      const resetAtMs = Number(el.getAttribute('data-reset-at')) || 0;
+      const lbl = el.querySelector('.refill-ring-label');
+      if (lbl && resetAtMs) lbl.textContent = formatRefillCountdown(resetAtMs, nowMs);
+    });
+  }, 1000);
+
   let statusFilter = 'all';
   let areaFilter = 'all';
   let lastTasks = [];
@@ -229,8 +276,17 @@
 
       const tNodes = document.getElementById('swTaskNodes');
       if (tNodes) {
+        const nowMs = Date.now();
         tNodes.innerHTML = tasks.length
-          ? tasks.slice(0, 8).map((t) => `<div class="swarm-node swarm-status-${esc(t.status)}"><div class="swarm-node-title">${esc(t.task)}</div><div class="swarm-node-sub">${esc(t.area)} · ${esc(t.status)}${t.agent ? ' · ' + esc(t.agent) : ''}</div></div>`).join('')
+          ? tasks.slice(0, 8).map((t) => {
+              const workerMatch = t.agent ? workers.find((w) => w.id === t.agent) : null;
+              const ring = renderRefillRing(
+                workerMatch && typeof workerMatch.remainingPct === 'number' ? workerMatch.remainingPct : undefined,
+                t.resetAt || t.quotaResetAt || (workerMatch && (workerMatch.resetAt || workerMatch.cooldownUntil)),
+                nowMs
+              );
+              return `<div class="swarm-node swarm-status-${esc(t.status)}"><div class="swarm-node-title">${esc(t.task)} ${ring}</div><div class="swarm-node-sub">${esc(t.area)} · ${esc(t.status)}${t.agent ? ' · ' + esc(t.agent) : ''}</div></div>`;
+            }).join('')
           : '<div class="swarm-node muted">Queue empty</div>';
       }
 
@@ -355,7 +411,8 @@
           .concat((p.missing || []).map((m) => `missing:${m}`))
           .concat((p.expired || []).map((m) => `expired:${m}`))
           .concat(p.warnings || []);
-        return `<tr><td><strong>${esc(p.endpointId)}</strong></td><td>${esc(p.mode || '-')}</td><td>${esc(p.cookieCount ?? 0)}</td><td>${badge}</td><td class="muted">${esc(issues.join(', ') || '-')}</td></tr>`;
+        const ring = renderRefillRing(p.remainingPct, p.resetAt || p.refillAt, Date.now());
+        return `<tr><td><strong>${esc(p.endpointId)}</strong> ${ring}</td><td>${esc(p.mode || '-')}</td><td>${esc(p.cookieCount ?? 0)}</td><td>${badge}</td><td class="muted">${esc(issues.join(', ') || '-')}</td></tr>`;
       }).join('');
     } catch (err) {
       body.innerHTML = `<tr><td colspan="5" class="muted">Pool check failed: ${esc(err.message)}</td></tr>`;
