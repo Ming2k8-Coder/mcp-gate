@@ -1,0 +1,12 @@
+.git
+.github
+.githooks
+docs
+scripts
+deploy
+*.md
+*.log
+*.tmp
+tmp
+dist
+bin
