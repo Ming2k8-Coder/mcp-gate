@@ -423,6 +423,24 @@
       </div>
 
       <div class="card">
+        <h3>
+          <span>Task DAG &amp; Approval Inbox</span>
+          <span class="card-head-actions">
+            <span class="pill" id="swDagPill">0 nodes</span>
+            <span class="pill" id="swApprovalPill">0 pending</span>
+          </span>
+        </h3>
+        <div id="swDagView" class="dag-grid" aria-label="Task dependency graph"></div>
+        <div id="swDagDetail" class="muted" style="margin:6px 0 10px">Click a node to inspect status, branch, and dependencies.</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Item</th><th>Type</th><th>Owner / Route</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="swApprovalBody"><tr><td colspan="5" class="muted">No pending approvals.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <h3><span>Send / Spawn / Standup Broadcast (Gemini Web)</span></h3>
         <div class="row">
           <input type="text" id="gemConvIdInput" placeholder="Conv ID or agent (e.g. fe-1)" style="max-width:230px">
