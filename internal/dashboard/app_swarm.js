@@ -318,8 +318,82 @@
       }
 
       renderBoardTable();
+      renderTaskDAG();
+      renderApprovalInbox();
       handleBoardEvents(events);
     } catch (_) {}
+  }
+
+  function renderTaskDAG() {
+    const view = document.getElementById('swDagView');
+    const pill = document.getElementById('swDagPill');
+    const detail = document.getElementById('swDagDetail');
+    if (pill) pill.textContent = `${lastTasks.length} nodes`;
+    if (!view) return;
+    const cols = [
+      { key: 'pending', label: 'Pending', items: lastTasks.filter((t) => t.status === 'pending') },
+      { key: 'claimed', label: 'In Progress', items: lastTasks.filter((t) => t.status === 'claimed') },
+      { key: 'done', label: 'Done / Failed', items: lastTasks.filter((t) => t.status === 'done' || t.status === 'failed') },
+    ];
+    view.innerHTML = cols.map((c) => {
+      const nodes = c.items.length
+        ? c.items.slice(0, 8).map((t) => `<button type="button" class="dag-node dag-${esc(t.status)}" data-dag-task="${esc(t.task)}"><strong>${esc(t.task)}</strong><div class="dag-node-meta">${esc(t.area || '-')} · ${esc(t.agent || 'unassigned')}</div></button>`).join('')
+        : '<div class="muted" style="font-size:11px">None</div>';
+      return `<div class="dag-col"><div class="dag-col-title">${esc(c.label)} (${c.items.length})</div>${nodes}</div>`;
+    }).join('');
+    view.querySelectorAll('button[data-dag-task]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-dag-task');
+        const t = lastTasks.find((row) => row.task === id);
+        if (!detail || !t) return;
+        const deps = Array.isArray(t.dependsOn) && t.dependsOn.length ? t.dependsOn.join(', ') : 'none';
+        detail.textContent = `${t.task} [${t.status}] · branch=${t.branch || '-'} · agent=${t.agent || '-'} · deps=${deps}${t.note ? ' · ' + t.note : ''}`;
+      });
+    });
+  }
+
+  function renderApprovalInbox() {
+    const body = document.getElementById('swApprovalBody');
+    const pill = document.getElementById('swApprovalPill');
+    const pendingItems = lastTasks.filter((t) => t.status === 'pending' && (t.requiresApproval || /approv|review|security/i.test(String(t.note || ''))));
+    if (pill) pill.textContent = `${pendingItems.length} pending`;
+    if (!body) return;
+    if (!pendingItems.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No pending approvals.</td></tr>';
+      return;
+    }
+    body.innerHTML = pendingItems.map((t) => `<tr>
+      <td><code>${esc(t.task)}</code></td>
+      <td><span class="pill">${esc(t.area || 'general')}</span></td>
+      <td>${esc(t.agent || 'unassigned')}</td>
+      <td class="muted">${esc(t.note || 'awaiting approval')}</td>
+      <td><div class="sw-actions">
+        <button type="button" data-appr-act="approve" data-task="${esc(t.task)}">Approve</button>
+        <button type="button" data-appr-act="reject" data-task="${esc(t.task)}">Reject</button>
+      </div></td>
+    </tr>`).join('');
+    body.querySelectorAll('button[data-appr-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.getAttribute('data-appr-act');
+        const task = btn.getAttribute('data-task');
+        if (act === 'approve') {
+          swarmAction('board', {
+            action: 'claim',
+            task,
+            agent: 'dashboard-approved',
+            note: 'Approved via Approval Inbox',
+          }, `Approved ${task}`);
+        } else {
+          swarmAction('board', {
+            action: 'fail',
+            task,
+            agent: 'dashboard',
+            requeue: false,
+            note: 'Rejected via Approval Inbox',
+          }, `Rejected ${task}`);
+        }
+      });
+    });
   }
 
   document.querySelectorAll('#swStatusFilters button[data-sw-status]').forEach((btn) => {
