@@ -320,6 +320,7 @@
       renderBoardTable();
       renderTaskDAG();
       renderApprovalInbox();
+      renderDlqInspector();
       handleBoardEvents(events);
     } catch (_) {}
   }
@@ -391,8 +392,89 @@
             requeue: false,
             note: 'Rejected via Approval Inbox',
           }, `Rejected ${task}`);
+  function renderDlqInspector() {
+    const body = document.getElementById('swDlqBody');
+    const pill = document.getElementById('swDlqPill');
+    const failed = lastTasks.filter((t) => t.status === 'failed');
+    if (pill) pill.textContent = `${failed.length} failed`;
+    if (!body) return;
+    if (!failed.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No failed tasks in DLQ.</td></tr>';
+      return;
+    }
+    body.innerHTML = failed.map((t) => `<tr>
+      <td><code>${esc(t.task)}</code></td>
+      <td><span class="pill">${esc(t.area || '-')}</span></td>
+      <td>${esc(t.agent || '-')}</td>
+      <td class="muted">${esc(t.note || t.result || '-')}</td>
+      <td><div class="sw-actions">
+        <button type="button" data-dlq-act="retry" data-task="${esc(t.task)}" data-agent="${esc(t.agent || '')}">Retry</button>
+        <button type="button" data-dlq-act="purge" data-task="${esc(t.task)}" data-agent="${esc(t.agent || '')}">Purge</button>
+      </div></td>
+    </tr>`).join('');
+    body.querySelectorAll('button[data-dlq-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.getAttribute('data-dlq-act');
+        const task = btn.getAttribute('data-task');
+        const agent = btn.getAttribute('data-agent') || 'dashboard';
+        if (act === 'retry') {
+          swarmAction('board', {
+            action: 'fail',
+            task,
+            agent,
+            requeue: true,
+            note: 'Retried from DLQ inspector',
+          }, `Retried ${task}`);
+        } else if (act === 'purge') {
+          swarmAction('board', {
+            action: 'done',
+            task,
+            agent,
+            note: 'Purged from DLQ inspector',
+          }, `Purged ${task}`);
         }
       });
+    });
+  }
+
+  const dlqRetryAllBtn = document.getElementById('swDlqRetryAllBtn');
+  if (dlqRetryAllBtn) {
+    dlqRetryAllBtn.addEventListener('click', async () => {
+      const failed = lastTasks.filter((t) => t.status === 'failed');
+      if (!failed.length) {
+        showToast('DLQ empty', 'No failed tasks to retry.', 'warn');
+        return;
+      }
+      for (const t of failed) {
+        await swarmAction('board', {
+          action: 'fail',
+          task: t.task,
+          agent: t.agent || 'dashboard',
+          requeue: true,
+          note: 'Bulk retried from DLQ inspector',
+        });
+      }
+      showToast('DLQ retried', `Requeued ${failed.length} failed task(s).`, 'ok');
+    });
+  }
+
+  const dlqPurgeBtn = document.getElementById('swDlqPurgeBtn');
+  if (dlqPurgeBtn) {
+    dlqPurgeBtn.addEventListener('click', async () => {
+      const failed = lastTasks.filter((t) => t.status === 'failed');
+      if (!failed.length) {
+        showToast('DLQ empty', 'No failed tasks to purge.', 'warn');
+        return;
+      }
+      for (const t of failed) {
+        await swarmAction('board', {
+          action: 'done',
+          task: t.task,
+          agent: t.agent || 'dashboard',
+          note: 'Purged from DLQ inspector',
+        });
+      }
+      await swarmAction('board', { action: 'archive', keep: 0 }, `Purged ${failed.length} failed task(s)`);
     });
   }
 
