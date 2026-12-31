@@ -1,4 +1,4 @@
-package mcpgate
+package version
 
 import (
 	_ "embed"
@@ -9,13 +9,13 @@ import (
 //go:embed VERSION
 var embeddedVersion string
 
-// Version is the semantic version read from the root VERSION file (SSOT).
-// Override at link time with -ldflags "-X mcp-gate.Version=x.y.z" if needed.
+// Version is the semantic version read from internal/version/VERSION (SSOT).
+// Override at link time with -ldflags "-X mcp-gate/internal/version.Version=x.y.z" if needed.
 var Version = strings.TrimSpace(embeddedVersion)
 
 // BuildVersion returns Version enriched with the VCS short commit SHA (and
 // -dirty when the worktree had uncommitted edits) from Go build info, e.g.
-// "0.2.0+13c6aba".
+// "0.2.1+5041927".
 func BuildVersion() string {
 	base := strings.TrimSpace(Version)
 	if base == "" {

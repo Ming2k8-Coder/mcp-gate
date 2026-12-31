@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mcp-gate/internal/version"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/go-webauthn/webauthn/webauthn"
-	mcpgate "mcp-gate"
 )
 
 // PasskeyRecord stores a registered WebAuthn passkey credential.
@@ -34,12 +34,12 @@ type PasskeySummary struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-// Version is the semantic version sourced from the root VERSION file (SSOT).
-var Version = mcpgate.Version
+// Version is the semantic version sourced from internal/version/VERSION (SSOT).
+var Version = version.Version
 
-// BuildVersion returns Version with optional VCS commit metadata (e.g. "0.2.0+13c6aba").
+// BuildVersion returns Version with optional VCS commit metadata (e.g. "0.2.1+5041927").
 func BuildVersion() string {
-	return mcpgate.BuildVersion()
+	return version.BuildVersion()
 }
 
 var (

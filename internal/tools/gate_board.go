@@ -192,7 +192,8 @@ func buildGbTaskSubArgs(a gbTaskArgs) ([]string, error) {
 		if len(a.Cmd) == 0 {
 			return nil, fmt.Errorf("cmd is required for gb_task(action=\"proof\"); next: pass \"cmd\":[\"<bin>\",\"<arg>...\"]")
 		}
-		out := []string{"task", "proof", tid, "--"}
+		out := make([]string, 0, 4+len(a.Cmd))
+		out = append(out, "task", "proof", tid, "--")
 		out = append(out, a.Cmd...)
 		return out, nil
 
