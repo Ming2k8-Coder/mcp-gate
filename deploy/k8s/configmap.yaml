@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swarm-gate-config
+data:
+  PORT: "8080"
+  TUNNEL_MODE: "none"
+  READ_ONLY: "true"
