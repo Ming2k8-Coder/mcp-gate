@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+	mcpgate "mcp-gate"
 )
 
 // PasskeyRecord stores a registered WebAuthn passkey credential.
@@ -33,7 +34,13 @@ type PasskeySummary struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-const Version = "0.1.0"
+// Version is the semantic version sourced from the root VERSION file (SSOT).
+var Version = mcpgate.Version
+
+// BuildVersion returns Version with optional VCS commit metadata (e.g. "0.2.0+13c6aba").
+func BuildVersion() string {
+	return mcpgate.BuildVersion()
+}
 
 var (
 	tokenPattern     = regexp.MustCompile(`^[0-9a-f]{32,}$`)
@@ -319,7 +326,7 @@ func (s *State) Snapshot() Snapshot {
 		})
 	}
 	return Snapshot{
-		Version:              Version,
+		Version:              BuildVersion(),
 		Port:                 s.Port,
 		ProjectRoot:          s.ProjectRoot,
 		Workspaces:           sortedWorkspacesLocked(s.Workspaces),

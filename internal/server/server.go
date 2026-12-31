@@ -1128,7 +1128,7 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 			"serverInfo": map[string]any{
 				"name":    "mcp-gate",
 				"title":   "MCP Gate",
-				"version": config.Version,
+				"version": config.BuildVersion(),
 			},
 		}
 		if inst := s.tools.SkillInstructions(); inst != "" {
@@ -1436,7 +1436,7 @@ func (s *Server) handleMCPGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":          "online",
 			"service":         "mcp-gate",
-			"version":         config.Version,
+			"version":         config.BuildVersion(),
 			"protocolVersion": "2025-03-26",
 			"toolsCount":      s.tools.Count(),
 			"tools":           s.tools.Names(),

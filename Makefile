@@ -1,8 +1,8 @@
 BINARY := bin/mcp-gate
-VERSION ?= 0.1.0
-LDFLAGS := -s -w -X main.version=$(VERSION)
+VERSION := $(shell tr -d '[:space:]' < VERSION)
+LDFLAGS := -s -w -X mcp-gate.Version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check bench bench-baseline clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check bench bench-baseline bump-patch bump-minor bump-major clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/mcp-gate
@@ -36,6 +36,15 @@ bench:
 
 bench-baseline:
 	MCP_GATE_UPDATE_BASELINE=1 go test -count=1 -run TestGenerateBaselineReport ./internal/bench/...
+
+bump-patch:
+	@python3 -c 'p=open("VERSION").read().strip().split("."); p[2]=str(int(p[2])+1); v=".".join(p); open("VERSION","w").write(v+"\n"); print("VERSION ->", v)'
+
+bump-minor:
+	@python3 -c 'p=open("VERSION").read().strip().split("."); p[1]=str(int(p[1])+1); p[2]="0"; v=".".join(p); open("VERSION","w").write(v+"\n"); print("VERSION ->", v)'
+
+bump-major:
+	@python3 -c 'p=open("VERSION").read().strip().split("."); p[0]=str(int(p[0])+1); p[1]=p[2]="0"; v=".".join(p); open("VERSION","w").write(v+"\n"); print("VERSION ->", v)'
 
 clean:
 	rm -rf bin dist

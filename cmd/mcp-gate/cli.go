@@ -117,7 +117,7 @@ Examples:
   mcp-gate ./my-project --tunnel cloudflare --enable-shell
   mcp-gate --read-only --tunnel none
   mcp-gate --rotate-token ./my-project
-`, version)
+`, currentVersion())
 }
 
 func parseCLI(args []string) (cliOptions, error) {
