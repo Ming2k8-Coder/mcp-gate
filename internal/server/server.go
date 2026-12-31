@@ -236,6 +236,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGeminiBroadcast(w, r)
 	case r.Method == http.MethodGet && path == "/api/gemini/pool":
 		s.handleGeminiPool(w, r)
+	case r.Method == http.MethodPost && path == "/api/gemini/pool/refresh":
+		s.handleGeminiPoolRefresh(w, r)
 	case r.Method == http.MethodPost && path == "/api/gemini/usage":
 		s.handleGeminiUsageUpdate(w, r)
 	case r.Method == http.MethodPost && path == "/api/gemini/dispatch":
