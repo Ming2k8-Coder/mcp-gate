@@ -172,6 +172,11 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 		{"/dashboard/style.css", "text/css"},
 		{"/dashboard/app.mjs", "text/javascript"},
 		{"/dashboard/remote-auth.mjs", "text/javascript"},
+		{"/dashboard/kit/ui.mjs", "text/javascript"},
+		{"/dashboard/kit/tokens.css", "text/css"},
+		{"/dashboard/vendor/preact.mjs", "text/javascript"},
+		{"/dashboard/vendor/hooks.mjs", "text/javascript"},
+		{"/dashboard/vendor/htm.mjs", "text/javascript"},
 	} {
 		// When proxied through tunnel: "/" serves minimal public favicon HTML (no admin secret),
 		// while dashboard assets remain 404.
@@ -460,8 +465,11 @@ func TestPublicIconEndpointsAndMetadata(t *testing.T) {
 	}{
 		{"/favicon.ico", "image/x-icon"},
 		{"/favicon.svg", "image/svg+xml"},
+		{"/favicon-32x32.png", "image/png"},
 		{"/icon.png", "image/png"},
+		{"/icon-512.png", "image/png"},
 		{"/apple-touch-icon.png", "image/png"},
+		{"/site.webmanifest", "application/manifest+json"},
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			req := httptest.NewRequest(method, tc.path, nil)

@@ -213,8 +213,8 @@ jobs:
 
 func TestSchemaSizeBudget(t *testing.T) {
 	const (
-		maxFullBytes = 14336    // 14 KiB (27 tools after merging upstream gh_pr)
-		maxFastBytes = 6 * 1024 // 6 KB
+		maxFullBytes = 16 * 1024 // 16 KB (swarm-gate tools + gate_board/gb_task)
+		maxFastBytes = 6 * 1024  // 6 KB
 	)
 
 	for _, tc := range []struct {
@@ -280,5 +280,24 @@ func TestAllowAnyCwdDynamicResolution(t *testing.T) {
 	}
 	if !strings.Contains(out2, "hello.go:3") {
 		t.Fatalf("expected hello.go:3 in output2, got:\n%s", out2)
+	}
+}
+
+func TestFairShareSectionsPreventsStarvation(t *testing.T) {
+	noisy := "### [1] text \"a\"\n" + strings.Repeat("match line 0123456789abcdef\n", 400) // >11 KB
+	small := "### [2] text \"b\"\nfile.go:10: exact hit"
+	got := fairShareSections([]string{noisy, small}, 4000, 1200)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 sections, got %d", len(got))
+	}
+	if got[1] != small {
+		t.Fatalf("expected small section to remain intact, got:\n%s", got[1])
+	}
+	if !strings.Contains(got[0], "truncated for fair batch share") {
+		t.Fatalf("expected noisy section to be truncated fairly, got len=%d", len(got[0]))
+	}
+	joined := strings.Join(got, "\n\n")
+	if len(joined) > 4000 {
+		t.Fatalf("joined len %d exceeds budget 4000", len(joined))
 	}
 }

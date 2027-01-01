@@ -310,6 +310,9 @@ func TestApplyHunksMultiMatchContextAndDeepDiffDiagnostic(t *testing.T) {
 	if !strings.Contains(err.Error(), `after "func alpha() error {"`) || !strings.Contains(err.Error(), `after "func beta() error {"`) {
 		t.Fatalf("expected enclosing context in multi-match error, got:\n%v", err)
 	}
+	if !strings.Contains(err.Error(), "startLine=2, endLine=2") || !strings.Contains(err.Error(), "startLine=6, endLine=6") {
+		t.Fatalf("expected exact startLine/endLine hints in multi-match error, got:\n%v", err)
+	}
 
 	// 2. Deep multi-line mismatch pinpoints the exact diverging line instead of stopping at line 3.
 	deep := strings.Join([]string{
@@ -332,5 +335,16 @@ func TestApplyHunksMultiMatchContextAndDeepDiffDiagnostic(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "first diff at target line 6 vs file L6") || !strings.Contains(msg, "actualStep5()") {
 		t.Fatalf("expected deep-diff diagnostic centered on L6, got:\n%s", msg)
+	}
+}
+
+func TestApplyEditsOverwriteStringTypeHint(t *testing.T) {
+	reg, _, _ := newTestRegistry(t)
+	_, err := reg.Call(context.Background(), "apply_edits", json.RawMessage(`{"edits":[{"path":"a.txt","overwrite":"hello"}]}`))
+	if err == nil {
+		t.Fatal("expected unmarshal error when overwrite is a string")
+	}
+	if !strings.Contains(err.Error(), `"overwrite" is a boolean`) {
+		t.Fatalf("expected overwrite boolean tip in error, got:\n%v", err)
 	}
 }

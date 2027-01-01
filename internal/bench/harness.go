@@ -109,6 +109,31 @@ func buildFixture(dir string) error {
 	if err := os.WriteFile(filepath.Join(dataDir, "large.log"), []byte(large.String()), 0o644); err != nil {
 		return err
 	}
+
+	failDir := filepath.Join(dir, "failpkg")
+	if err := os.MkdirAll(failDir, 0o755); err != nil {
+		return err
+	}
+	failSrc := `package failpkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestVerboseFail(t *testing.T) {
+	for i := 0; i < 60; i++ {
+		fmt.Printf("noise before line %03d: 0123456789abcdef0123456789abcdef\n", i)
+	}
+	t.Errorf("boom: expected 200, got 500")
+	for i := 60; i < 120; i++ {
+		fmt.Printf("noise after line %03d: 0123456789abcdef0123456789abcdef\n", i)
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(failDir, "fail_test.go"), []byte(failSrc), 0o644); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -356,12 +381,37 @@ func RunBaseline(baseDir string, iterations int) (BaselineReport, error) {
 			},
 		},
 		{
+			id:         "S1_search_fair_share",
+			desc:       "batch_search fair-share budget: 1 noisy query + 1 small exact query (maxChars=4000)",
+			logicalOps: 2,
+			steps: []toolStep{
+				{"batch_search", `{"maxChars":4000,"queries":[{"type":"text","pattern":"AlphaHandler","path":"data/large.log"},{"type":"text","pattern":"DeltaHandlerVersion","path":"pkg"}]}`},
+			},
+		},
+		{
+			id:         "S3_slices_overlap",
+			desc:       "read_slices deduplication of overlapping and adjacent line ranges",
+			logicalOps: 3,
+			steps: []toolStep{
+				{"read_slices", `{"lineRanges":["pkg/alpha.go:1-20","pkg/alpha.go:10-35","pkg/alpha.go:36-45"]}`},
+			},
+		},
+		{
 			id:         "S4_checks_full",
 			desc:       "Parallel run_checks in full mode (2 portable Go commands)",
 			logicalOps: 2,
 			shell:      true,
 			steps: []toolStep{
 				{"run_checks", `{"outputMode":"full","commands":[{"name":"go-version","command":"go version"},{"name":"go-test","command":"go test -v ./pkg/..."}]}`},
+			},
+		},
+		{
+			id:         "S4_checks_fail_extract",
+			desc:       "run_checks failure-line extraction on noisy failing go test (maxChars=1200)",
+			logicalOps: 1,
+			shell:      true,
+			steps: []toolStep{
+				{"run_checks", `{"outputMode":"compact","maxChars":1200,"commands":[{"name":"go-test-fail","command":"go test -v ./failpkg/..."}]}`},
 			},
 		},
 	}

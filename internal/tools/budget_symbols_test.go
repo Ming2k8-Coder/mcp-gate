@@ -465,6 +465,62 @@ func TestReadSlicesNextRangeHint(t *testing.T) {
 	if empty := readSlicesNextRangeHint("### internal/app.go:1-45 (of 45)\n  45 | end"); empty != "" {
 		t.Fatalf("expected empty hint at end of range, got %q", empty)
 	}
+	// Compact "%d|" format must also be parsed accurately.
+	compactKept := "### internal/app.go:1-120 (of 300)\n1|package app\n45|func foo() {}"
+	if got := readSlicesNextRangeHint(compactKept); got != want {
+		t.Fatalf("readSlicesNextRangeHint(compact) = %q, want %q", got, want)
+	}
+}
+
+func TestCompactFormatLinesAndReadFileNextRangeHint(t *testing.T) {
+	body, s, e, total := formatLines("alpha\nbeta\ngamma", 1, 3)
+	if s != 1 || e != 3 || total != 3 {
+		t.Fatalf("formatLines bounds = (%d,%d,%d), want (1,3,3)", s, e, total)
+	}
+	wantBody := "1|alpha\n2|beta\n3|gamma"
+	if body != wantBody {
+		t.Fatalf("formatLines = %q, want %q", body, wantBody)
+	}
+
+	kept := "File: internal/app.go (lines 1-200 of 200)\n\n1|package app\n42|func bar() {}"
+	if got, want := readFileNextRangeHint(kept), "next: startLine=43, endLine=200 (or use read_slices / spill:true)"; got != want {
+		t.Fatalf("readFileNextRangeHint = %q, want %q", got, want)
+	}
+	if empty := readFileNextRangeHint("File: internal/app.go (lines 1-42 of 42)\n\n42|end"); empty != "" {
+		t.Fatalf("expected empty readFileNextRangeHint at EOF, got %q", empty)
+	}
+}
+
+func TestMergeLineRangesAndReadSlicesDedup(t *testing.T) {
+	merged := mergeLineRanges([][2]int{{20, 30}, {1, 10}, {11, 15}, {14, 22}, {40, 45}})
+	want := [][2]int{{1, 30}, {40, 45}}
+	if len(merged) != len(want) {
+		t.Fatalf("mergeLineRanges = %v, want %v", merged, want)
+	}
+	for i := range want {
+		if merged[i] != want[i] {
+			t.Fatalf("mergeLineRanges[%d] = %v, want %v", i, merged[i], want[i])
+		}
+	}
+
+	reg, _, dir := newTestRegistry(t)
+	var b strings.Builder
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&b, "line_%02d\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dup.txt"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := reg.Call(context.Background(), "read_slices", json.RawMessage(`{"lineRanges":["dup.txt:1-10","dup.txt:5-15","dup.txt:16-20"]}`))
+	if err != nil {
+		t.Fatalf("read_slices dedup failed: %v", err)
+	}
+	if !strings.Contains(out, "### dup.txt:1-20 (of 31)") {
+		t.Fatalf("expected merged header 1-20, got:\n%s", out)
+	}
+	if strings.Count(out, "line_08") != 1 {
+		t.Fatalf("expected overlapping line_08 once, got:\n%s", out)
+	}
 }
 
 func TestReadSlicesBatchBudgetScaling(t *testing.T) {
@@ -545,5 +601,38 @@ func TestScrubbedEnvStripsSecrets(t *testing.T) {
 		if strings.Contains(joined, drop) {
 			t.Fatalf("expected %q to be stripped from env:\n%s", drop, joined)
 		}
+	}
+}
+
+func TestExtractFailureLines(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 60; i++ {
+		fmt.Fprintf(&b, "=== RUN   TestPass%02d\n--- PASS: TestPass%02d (0.00s)\n", i, i)
+	}
+	b.WriteString("=== RUN   TestBroken\n")
+	b.WriteString("    app_test.go:42: expected 200, got 500\n")
+	b.WriteString("--- FAIL: TestBroken (0.01s)\n")
+	for i := 60; i < 120; i++ {
+		fmt.Fprintf(&b, "=== RUN   TestPass%02d\n--- PASS: TestPass%02d (0.00s)\n", i, i)
+	}
+	b.WriteString("FAIL\tgithub.com/example/app\t0.123s\n")
+
+	extracted, ok := extractFailureLines(b.String(), 600)
+	if !ok {
+		t.Fatal("expected extractFailureLines to match failing test output")
+	}
+	if len(extracted) > 600 {
+		t.Fatalf("extracted len %d exceeds maxBytes 600", len(extracted))
+	}
+	for _, want := range []string{"app_test.go:42: expected 200, got 500", "--- FAIL: TestBroken", "FAIL\tgithub.com/example/app"} {
+		if !strings.Contains(extracted, want) {
+			t.Fatalf("expected %q in extracted output:\n%s", want, extracted)
+		}
+	}
+
+	// Non-diagnostic noise should return ok=false so caller falls back to head/tail.
+	noise := strings.Repeat("just normal log line 0123456789\n", 40)
+	if _, ok := extractFailureLines(noise, 400); ok {
+		t.Fatal("expected extractFailureLines to return false on non-diagnostic output")
 	}
 }

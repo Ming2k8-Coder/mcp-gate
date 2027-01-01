@@ -127,7 +127,7 @@ func (r *Registry) searchTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "batch_search",
-			Description: "Parallel text/regex/glob/fuzzy/symbol/related/git searches with fileType, mtime sort, and budget.",
+			Description: "Parallel text/regex/glob/fuzzy/sym/git searches.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -197,7 +197,11 @@ func (r *Registry) searchTools() []ToolDef {
 					}(i, q)
 				}
 				wg.Wait()
-				return applyInlineBudget(ctx, r, strings.Join(results, "\n\n"), budgetOpts{
+				joined := strings.Join(results, "\n\n")
+				if !a.Spill && len(results) > 1 && len(joined) > budget {
+					joined = strings.Join(fairShareSections(results, budget, 1200), "\n\n")
+				}
+				return applyInlineBudget(ctx, r, joined, budgetOpts{
 					maxBytes:     budget,
 					spill:        a.Spill,
 					spillTag:     "batch_search",
@@ -206,6 +210,77 @@ func (r *Registry) searchTools() []ToolDef {
 			},
 		},
 	}
+}
+
+// fairShareSections redistributes a total byte budget across multiple sections
+// via water-filling so one noisy query cannot starve later queries in batch_search.
+func fairShareSections(sections []string, totalBudget, minFloor int) []string {
+	n := len(sections)
+	if n <= 1 || totalBudget <= 0 {
+		return sections
+	}
+	sepBytes := (n - 1) * 2
+	avail := totalBudget - sepBytes
+	if avail <= 0 {
+		return sections
+	}
+	caps := make([]int, n)
+	fixed := make([]bool, n)
+	remaining := avail
+	unfixed := n
+	for unfixed > 0 {
+		share := remaining / unfixed
+		if share < minFloor && remaining >= minFloor*unfixed {
+			share = minFloor
+		}
+		changed := false
+		for i, s := range sections {
+			if fixed[i] {
+				continue
+			}
+			if len(s) <= share {
+				caps[i] = len(s)
+				fixed[i] = true
+				remaining -= len(s)
+				unfixed--
+				changed = true
+			}
+		}
+		if !changed {
+			per := remaining / unfixed
+			if per < 200 {
+				per = 200
+			}
+			for i := range sections {
+				if !fixed[i] {
+					caps[i] = per
+				}
+			}
+			break
+		}
+	}
+	const note = "\n[... truncated for fair batch share; narrow query or pass spill:true]"
+	out := make([]string, n)
+	for i, s := range sections {
+		capBytes := caps[i]
+		if len(s) <= capBytes {
+			out[i] = s
+			continue
+		}
+		keep := capBytes - len(note)
+		if keep < 80 {
+			keep = 80
+		}
+		if keep > len(s) {
+			keep = len(s)
+		}
+		cut := s[:keep]
+		if nl := strings.LastIndexByte(cut, '\n'); nl > keep/2 {
+			cut = cut[:nl]
+		}
+		out[i] = cut + note
+	}
+	return out
 }
 
 func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, error) {

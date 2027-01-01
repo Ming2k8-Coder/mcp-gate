@@ -21,10 +21,12 @@ import (
 	"time"
 )
 
-var version = config.Version
+func currentVersion() string {
+	return config.BuildVersion()
+}
 
 func printVersion() {
-	fmt.Printf("swarm-gate %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("swarm-gate %s (%s/%s)\n", currentVersion(), runtime.GOOS, runtime.GOARCH)
 }
 
 func main() {
@@ -225,7 +227,7 @@ func main() {
 	}
 
 	dashURL := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
-	fmt.Printf("swarm-gate v%s (Go static build)\n", version)
+	fmt.Printf("swarm-gate v%s (Go static build)\n", currentVersion())
 	wsList := cfg.ListWorkspaces()
 	if len(wsList) == 1 {
 		fmt.Printf("Workspace: %s (%s)\n", wsList[0].Name, wsList[0].Path)

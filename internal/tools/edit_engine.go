@@ -307,10 +307,28 @@ func resolveHunkSpans(content string, lines []string, offsets []int, h editHunk,
 	return nil, errors.New(formatMismatchDiagnostic(lines, h, target, hunkNum))
 }
 
+func hitLineRange(offsets []int, hit [2]int) (int, int) {
+	startLine := byteOffsetToLine(offsets, hit[0])
+	endOff := hit[1]
+	if endOff > hit[0] {
+		endOff--
+	}
+	endLine := byteOffsetToLine(offsets, endOff)
+	if endLine < startLine {
+		endLine = startLine
+	}
+	return startLine, endLine
+}
+
 func formatHitLines(offsets []int, hits [][2]int) string {
 	parts := make([]string, 0, min(len(hits), 5))
 	for i := 0; i < len(hits) && i < 5; i++ {
-		parts = append(parts, fmt.Sprintf("L%d", byteOffsetToLine(offsets, hits[i][0])))
+		s, e := hitLineRange(offsets, hits[i])
+		if e > s {
+			parts = append(parts, fmt.Sprintf("L%d-L%d", s, e))
+		} else {
+			parts = append(parts, fmt.Sprintf("L%d", s))
+		}
 	}
 	if len(hits) > 5 {
 		parts = append(parts, fmt.Sprintf("+%d more", len(hits)-5))
@@ -325,7 +343,7 @@ func formatHitContext(lines []string, offsets []int, hits [][2]int) string {
 	}
 	var b strings.Builder
 	for i := 0; i < limit; i++ {
-		ln := byteOffsetToLine(offsets, hits[i][0])
+		ln, endLn := hitLineRange(offsets, hits[i])
 		if ln < 1 || ln > len(lines) {
 			continue
 		}
@@ -337,10 +355,11 @@ func formatHitContext(lines []string, offsets []int, hits [][2]int) string {
 			}
 		}
 		cur := truncateRunes(strings.TrimSpace(lines[ln-1]), 80)
+		rangeHint := fmt.Sprintf("startLine=%d, endLine=%d", ln, endLn)
 		if prev != "" {
-			fmt.Fprintf(&b, "\n  L%d (after %q): %s", ln, prev, cur)
+			fmt.Fprintf(&b, "\n  L%d (%s; after %q): %s", ln, rangeHint, prev, cur)
 		} else {
-			fmt.Fprintf(&b, "\n  L%d: %s", ln, cur)
+			fmt.Fprintf(&b, "\n  L%d (%s): %s", ln, rangeHint, cur)
 		}
 	}
 	return b.String()
