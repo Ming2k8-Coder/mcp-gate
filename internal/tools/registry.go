@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"swarm-gate/internal/harness"
 	"swarm-gate/internal/security"
 )
 
@@ -139,6 +140,10 @@ type Registry struct {
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
 	hooks     HookChain
+	dlp       *security.DLPPipeline
+
+	enforceDestructive bool
+	admissionSink      harness.AdmissionAuditSink
 }
 
 // SetAllowAnyCwd enables dynamic per-call directory resolution via `cwd`
@@ -173,12 +178,32 @@ func NewRegistry(cfg *config.State) *Registry {
 		byTool: make(map[string]ToolStats),
 		jobs:   make(map[string]*Job),
 		lsp:    NewLSPManager(),
+		dlp:    security.NewDLPPipeline(nil, nil),
 	}
+	r.hooks.addPost(func(_ context.Context, ev ToolCallEvent) (HookResult, error) {
+		if r.dlp == nil || ev.Output == "" {
+			return HookResult{Verdict: HookAllow}, nil
+		}
+		res := r.dlp.ApplyPost(ev.Output)
+		if res.Redacts > 0 {
+			return HookResult{Verdict: HookTransform, Output: res.Output}, nil
+		}
+		return HookResult{Verdict: HookAllow}, nil
+	})
 	r.registerAll()
 	for _, t := range r.tools {
 		r.byKey[t.Name] = t
 	}
 	return r
+}
+
+// SetDestructiveAdmissionPolicy toggles fail-closed approval checks for destructive
+// tool calls via harness.AdmitDestructiveToolWithAudit.
+func (r *Registry) SetDestructiveAdmissionPolicy(enforce bool, sink harness.AdmissionAuditSink) {
+	r.mu.Lock()
+	r.enforceDestructive = enforce
+	r.admissionSink = sink
+	r.mu.Unlock()
 }
 
 // FastProfileTools is the compact high-leverage toolset for local coding agents
@@ -486,6 +511,34 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		err := errors.New("shell is disabled (default). Ask the user to turn on Enable Shell in the swarm-gate dashboard")
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
+	}
+	r.mu.Lock()
+	enforceDestructive := r.enforceDestructive
+	admissionSink := r.admissionSink
+	r.mu.Unlock()
+	if tool.Destructive && (enforceDestructive || os.Getenv("SWARM_GATE_ENFORCE_DESTRUCTIVE_APPROVAL") == "1") {
+		agentID := ""
+		if id, ok := security.AgentIdentityFromContext(ctx); ok {
+			agentID = id.ID
+		}
+		var meta struct {
+			ApprovalID string `json:"approvalId"`
+		}
+		_ = json.Unmarshal(rawArgs, &meta)
+		approvalID := strings.TrimSpace(meta.ApprovalID)
+		dec := harness.AdmitDestructiveToolWithAudit(harness.AdmissionRequest{
+			Tool:         name,
+			Agent:        agentID,
+			Destructive:  true,
+			ReadOnlyMode: snap.ReadOnly,
+			Approved:     approvalID != "",
+			ApprovalID:   approvalID,
+		}, admissionSink)
+		if !dec.Allowed {
+			err := errors.New(dec.Reason)
+			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+			return "", err
+		}
 	}
 	if tool.Available != nil && !tool.Available() {
 		err := fmt.Errorf("tool %s is currently unavailable (required external binary not found on PATH)", name)
