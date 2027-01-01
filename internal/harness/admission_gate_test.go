@@ -28,3 +28,31 @@ func TestAdmitDestructiveToolFailClosed(t *testing.T) {
 		t.Fatalf("expected approved destructive tool allowed, got %+v", dec)
 	}
 }
+
+func TestAdmitDestructiveToolWithAuditEmitsOnBlockOnly(t *testing.T) {
+	var events []AdmissionAuditEvent
+	sink := func(ev AdmissionAuditEvent) {
+		events = append(events, ev)
+	}
+
+	// Allowed call emits no audit event.
+	if dec := AdmitDestructiveToolWithAudit(AdmissionRequest{Tool: "delete_file", Agent: "be-1", Destructive: true, Approved: true, ApprovalID: "apr_99"}, sink); !dec.Allowed {
+		t.Fatalf("expected allowed, got %+v", dec)
+	}
+	if len(events) != 0 {
+		t.Fatalf("expected 0 audit events for allowed call, got %d", len(events))
+	}
+
+	// Blocked call emits structured audit event.
+	dec := AdmitDestructiveToolWithAudit(AdmissionRequest{Tool: "delete_file", Agent: "fe-1", Destructive: true}, sink)
+	if dec.Allowed || !dec.RequiresApproval {
+		t.Fatalf("expected blocked requiring approval, got %+v", dec)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected 1 audit event, got %d", len(events))
+	}
+	ev := events[0]
+	if ev.EventType != "admission_blocked" || ev.Tool != "delete_file" || ev.Agent != "fe-1" || !ev.RequiresApproval || ev.Allowed || ev.Timestamp == "" {
+		t.Fatalf("unexpected audit event: %+v", ev)
+	}
+}
