@@ -465,8 +465,11 @@ func TestPublicIconEndpointsAndMetadata(t *testing.T) {
 	}{
 		{"/favicon.ico", "image/x-icon"},
 		{"/favicon.svg", "image/svg+xml"},
+		{"/favicon-32x32.png", "image/png"},
 		{"/icon.png", "image/png"},
+		{"/icon-512.png", "image/png"},
 		{"/apple-touch-icon.png", "image/png"},
+		{"/site.webmanifest", "application/manifest+json"},
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			req := httptest.NewRequest(method, tc.path, nil)

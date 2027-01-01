@@ -136,15 +136,23 @@ func buildICO(entries []struct {
 }
 
 func main() {
+	png32 := renderPNG(32)
+	if err := os.WriteFile("internal/dashboard/favicon-32x32.png", png32, 0o644); err != nil {
+		panic(err)
+	}
 	png192 := renderPNG(192)
 	if err := os.WriteFile("internal/dashboard/icon.png", png192, 0o644); err != nil {
+		panic(err)
+	}
+	png512 := renderPNG(512)
+	if err := os.WriteFile("internal/dashboard/icon-512.png", png512, 0o644); err != nil {
 		panic(err)
 	}
 	ico := buildICO([]struct {
 		size int
 		data []byte
 	}{
-		{size: 32, data: renderPNG(32)},
+		{size: 32, data: png32},
 		{size: 64, data: renderPNG(64)},
 	})
 	if err := os.WriteFile("internal/dashboard/favicon.ico", ico, 0o644); err != nil {

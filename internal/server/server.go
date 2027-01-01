@@ -212,8 +212,14 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		serveIcon(w, r, "image/x-icon", dashboard.FaviconICO)
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.svg":
 		serveIcon(w, r, "image/svg+xml", dashboard.IconSVG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon-32x32.png":
+		serveIcon(w, r, "image/png", dashboard.Favicon32PNG)
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && (path == "/icon.png" || path == "/apple-touch-icon.png"):
 		serveIcon(w, r, "image/png", dashboard.IconPNG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/icon-512.png":
+		serveIcon(w, r, "image/png", dashboard.Icon512PNG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/site.webmanifest":
+		serveIcon(w, r, "application/manifest+json", []byte(siteWebManifest))
 	case path == "/.well-known/oauth-authorization-server" || path == "/.well-known/openid-configuration":
 		s.handleOAuthMeta(w, r, snap.PublicURL)
 	case path == "/.well-known/oauth-protected-resource" || strings.HasPrefix(path, "/.well-known/oauth-protected-resource/"):
@@ -334,11 +340,33 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 func isIconPath(path string) bool {
 	switch path {
-	case "/favicon.ico", "/favicon.svg", "/icon.png", "/apple-touch-icon.png":
+	case "/favicon.ico", "/favicon.svg", "/favicon-32x32.png", "/icon.png", "/icon-512.png", "/apple-touch-icon.png", "/site.webmanifest":
 		return true
 	}
 	return false
 }
+
+const siteWebManifest = `{
+  "name": "MCP Gate",
+  "short_name": "MCP Gate",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
+`
 
 func serveIcon(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
 	w.Header().Set("Content-Type", contentType)
@@ -355,6 +383,10 @@ const publicRootHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <title>MCP Gate</title>
+<meta property="og:title" content="MCP Gate">
+<meta property="og:image" content="/icon-512.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon.png">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="shortcut icon" href="/favicon.ico">
