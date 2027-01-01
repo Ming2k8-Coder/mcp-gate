@@ -466,6 +466,12 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		return "", err
 	}
 	if id, ok := security.AgentIdentityFromContext(ctx); ok {
+		if len(id.AllowedBundles) > 0 {
+			if err := security.AssertToolAllowedForAgent(id, name); err != nil {
+				r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+				return "", err
+			}
+		}
 		if tool.Write && id.ReadOnly {
 			err := fmt.Errorf("agent token %q is read-only", id.ID)
 			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))

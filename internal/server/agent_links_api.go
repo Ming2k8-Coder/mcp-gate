@@ -105,18 +105,36 @@ func (st *agentLinkStore) saveLocked() error {
 func (s *Server) handleAgentLinksList(w http.ResponseWriter, r *http.Request) {
 	defaultAgentLinks.mu.Lock()
 	defaultAgentLinks.ensureLoadedLocked()
-	items := make([]security.AgentTokenEntry, len(defaultAgentLinks.entries))
-	copy(items, defaultAgentLinks.entries)
+	type agentLinkView struct {
+		ID             string   `json:"id"`
+		Role           string   `json:"role,omitempty"`
+		ReadOnly       bool     `json:"readOnly,omitempty"`
+		AllowShell     bool     `json:"allowShell,omitempty"`
+		AllowedBundles []string `json:"allowedBundles,omitempty"`
+		CreatedAt      string   `json:"createdAt"`
+	}
+	items := make([]agentLinkView, 0, len(defaultAgentLinks.entries))
+	for _, e := range defaultAgentLinks.entries {
+		items = append(items, agentLinkView{
+			ID:             e.ID,
+			Role:           e.Role,
+			ReadOnly:       e.ReadOnly,
+			AllowShell:     e.AllowShell,
+			AllowedBundles: append([]string(nil), e.AllowedBundles...),
+			CreatedAt:      e.CreatedAt,
+		})
+	}
 	defaultAgentLinks.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"links": items})
 }
 
 func (s *Server) handleAgentLinksGenerate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID         string `json:"id"`
-		Role       string `json:"role"`
-		ReadOnly   *bool  `json:"readOnly"`
-		AllowShell *bool  `json:"allowShell"`
+		ID             string   `json:"id"`
+		Role           string   `json:"role"`
+		ReadOnly       *bool    `json:"readOnly"`
+		AllowShell     *bool    `json:"allowShell"`
+		AllowedBundles []string `json:"allowedBundles"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
@@ -144,8 +162,20 @@ func (s *Server) handleAgentLinksGenerate(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	for _, b := range req.AllowedBundles {
+		if clean := strings.TrimSpace(b); clean != "" {
+			entry.AllowedBundles = append(entry.AllowedBundles, clean)
+		}
+	}
 	defaultAgentLinks.mu.Lock()
 	defaultAgentLinks.ensureLoadedLocked()
+	for _, existing := range defaultAgentLinks.entries {
+		if existing.ID == id {
+			defaultAgentLinks.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "agent link id already exists"})
+			return
+		}
+	}
 	defaultAgentLinks.entries = append(defaultAgentLinks.entries, entry)
 	saveErr := defaultAgentLinks.saveLocked()
 	defaultAgentLinks.mu.Unlock()
