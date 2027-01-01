@@ -78,3 +78,77 @@ func TestParseL5adheAndGraphQLProbe(t *testing.T) {
 		t.Fatalf("unexpected graphql probe result: %+v", res)
 	}
 }
+
+func TestGeminiCatalogReviewRegressions(t *testing.T) {
+	now := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+
+	// 1. L5adhe free payload containing "pro" substring ("profile_active", "promo") stays "free".
+	for _, raw := range []string{`["free","profile_active"]`, `["promo","product_ok"]`} {
+		p := ParseL5adheHealth(http.StatusOK, raw, now)
+		if !p.Healthy || p.Tier != "free" {
+			t.Fatalf("payload %s: expected healthy free tier, got %+v", raw, p)
+		}
+	}
+
+	// 2. otAQ7b must not invent "auto" from "Automatic routing" when structured walk found models.
+	otAutoTrap := `[["helium","Helium","Fast"],["neon","Neon","Automatic routing"]]`
+	models, err := ParseOtAQ7bModels(otAutoTrap)
+	if err != nil {
+		t.Fatalf("ParseOtAQ7bModels failed: %v", err)
+	}
+	if len(models) != 2 || models[0].ID != "helium" || models[1].ID != "neon" {
+		t.Fatalf("expected only helium & neon, got %+v", models)
+	}
+
+	// 3. ESY5D duplicate nested keys resolve deterministically (sorted key order: groupB wins).
+	dupESY := `{"groupA":{"canvas":true},"groupB":{"canvas":false}}`
+	for i := 0; i < 20; i++ {
+		caps, err := ParseESY5DCapabilities(dupESY)
+		if err != nil {
+			t.Fatalf("ParseESY5DCapabilities failed: %v", err)
+		}
+		if caps.Flags["canvas"] {
+			t.Fatalf("run %d: expected deterministic canvas=false, got true", i)
+		}
+	}
+
+	// 4. Missing wrb.fr / non-JSON payload returns error for all parsers.
+	if _, err := ParseOtAQ7bModels("not-json"); err == nil {
+		t.Fatal("expected error for missing otAQ7b payload")
+	}
+	if _, err := ParseESY5DCapabilities("not-json"); err == nil {
+		t.Fatal("expected error for missing ESY5D payload")
+	}
+	if _, err := ParseCNgdBeGems("not-json"); err == nil {
+		t.Fatal("expected error for missing CNgdBe payload")
+	}
+	if p := ParseL5adheHealth(http.StatusOK, "not-json", now); p.Healthy || p.Reason != "missing_L5adhe_payload" {
+		t.Fatalf("expected missing_L5adhe_payload, got %+v", p)
+	}
+
+	// 5. GraphQL probe: 401 -> Reachable=false; >256 KiB -> Truncated=true + error.
+	srv401 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv401.Close()
+	r401, err := ProbeGeminiGraphQLEndpoint(context.Background(), srv401.Client(), srv401.URL, "", "")
+	if err != nil {
+		t.Fatalf("unexpected error on 401 probe: %v", err)
+	}
+	if r401.Reachable || r401.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected Reachable=false for 401, got %+v", r401)
+	}
+
+	bigBody := make([]byte, 256*1024+16)
+	for i := range bigBody {
+		bigBody[i] = 'a'
+	}
+	srvBig := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(bigBody)
+	}))
+	defer srvBig.Close()
+	rBig, err := ProbeGeminiGraphQLEndpoint(context.Background(), srvBig.Client(), srvBig.URL, "", "")
+	if err == nil || !rBig.Truncated {
+		t.Fatalf("expected truncation error and Truncated=true, got err=%v res=%+v", err, rBig)
+	}
+}

@@ -52,6 +52,7 @@ type GeminiGraphQLProbeResult struct {
 	Reachable    bool   `json:"reachable"`
 	StatusCode   int    `json:"statusCode"`
 	PayloadBytes int    `json:"payloadBytes"`
+	Truncated    bool   `json:"truncated,omitempty"`
 	HasData      bool   `json:"hasData"`
 	HasErrors    bool   `json:"hasErrors"`
 	ErrorSummary string `json:"errorSummary,omitempty"`
@@ -105,15 +106,18 @@ func ParseOtAQ7bModels(raw string) ([]GeminiModelEntry, error) {
 		walkForModels(root, seen)
 	}
 
-	// Fallback keyword detection for known model codenames when tuple shape shifts.
-	low := strings.ToLower(payload)
-	for _, km := range knownGeminiModels {
-		if _, exists := seen[km.id]; !exists && strings.Contains(low, km.id) {
-			seen[km.id] = GeminiModelEntry{
-				ID:        km.id,
-				Name:      km.name,
-				Tier:      km.tier,
-				Available: true,
+	// Fallback keyword detection only when structured tuple walk found nothing,
+	// so descriptions like "Automatic routing" never invent models absent from the list.
+	if len(seen) == 0 {
+		low := strings.ToLower(payload)
+		for _, km := range knownGeminiModels {
+			if strings.Contains(low, km.id) {
+				seen[km.id] = GeminiModelEntry{
+					ID:        km.id,
+					Name:      km.name,
+					Tier:      km.tier,
+					Available: true,
+				}
 			}
 		}
 	}
@@ -181,7 +185,13 @@ func ParseESY5DCapabilities(raw string) (GeminiCapabilities, error) {
 func walkCapabilities(v any, flags map[string]bool, exts map[string]bool) {
 	switch x := v.(type) {
 	case map[string]any:
-		for k, val := range x {
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			val := x[k]
 			switch tv := val.(type) {
 			case bool:
 				flags[k] = tv
@@ -302,17 +312,52 @@ func ParseL5adheHealth(statusCode int, raw string, now time.Time) GeminiAccountP
 		rep.Reason = "missing_L5adhe_payload"
 		return rep
 	}
-	low := strings.ToLower(payload)
-	switch {
-	case strings.Contains(low, "ultra"):
-		rep.Tier = "ultra"
-	case strings.Contains(low, "advanced"), strings.Contains(low, "pro"):
-		rep.Tier = "pro"
-	default:
-		rep.Tier = "free"
-	}
+	rep.Tier = detectL5adheTier(payload)
 	rep.Healthy = true
 	return rep
+}
+
+func detectL5adheTier(payload string) string {
+	var root any
+	if err := json.Unmarshal([]byte(payload), &root); err == nil {
+		if tier := walkTierToken(root); tier != "" {
+			return tier
+		}
+	}
+	return "free"
+}
+
+func walkTierToken(v any) string {
+	switch x := v.(type) {
+	case string:
+		tok := strings.ToLower(strings.TrimSpace(x))
+		switch tok {
+		case "ultra", "ultra_tier":
+			return "ultra"
+		case "pro", "pro_tier", "advanced", "advanced_tier":
+			return "pro"
+		case "free", "free_tier":
+			return "free"
+		}
+	case []any:
+		for _, item := range x {
+			if t := walkTierToken(item); t != "" {
+				return t
+			}
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if t := walkTierToken(x[k]); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
 }
 
 // ProbeGeminiGraphQLEndpoint issues a minimal GraphQL executeQuery probe against endpointURL
@@ -345,14 +390,23 @@ func ProbeGeminiGraphQLEndpoint(ctx context.Context, client *http.Client, endpoi
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	const maxProbeBytes = 256 * 1024
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProbeBytes+1))
 	if err != nil {
 		return GeminiGraphQLProbeResult{}, err
 	}
+	truncated := len(raw) > maxProbeBytes
+	if truncated {
+		raw = raw[:maxProbeBytes]
+	}
 	res := GeminiGraphQLProbeResult{
-		Reachable:    resp.StatusCode >= 200 && resp.StatusCode < 500,
+		Reachable:    resp.StatusCode >= 200 && resp.StatusCode < 300,
 		StatusCode:   resp.StatusCode,
 		PayloadBytes: len(raw),
+		Truncated:    truncated,
+	}
+	if truncated {
+		return res, fmt.Errorf("graphql probe response exceeded %d bytes", maxProbeBytes)
 	}
 	var env struct {
 		Data   json.RawMessage `json:"data"`
