@@ -11,17 +11,21 @@ import (
 	"sort"
 	"strings"
 	"swarm-gate/internal/security"
+	"time"
 )
 
+const skillsCacheTTL = 10 * time.Second
+
 type SkillMeta struct {
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	Category        string `json:"category,omitempty"`
-	TriggerKeywords string `json:"triggerKeywords,omitempty"`
-	HasReferences   bool   `json:"hasReferences,omitempty"`
-	HasScripts      bool   `json:"hasScripts,omitempty"`
-	SourceDir       string `json:"sourceDir,omitempty"`
-	RootDir         string `json:"-"`
+	Name                   string `json:"name"`
+	Description            string `json:"description"`
+	Category               string `json:"category,omitempty"`
+	TriggerKeywords        string `json:"triggerKeywords,omitempty"`
+	DisableModelInvocation bool   `json:"disableModelInvocation,omitempty"`
+	HasReferences          bool   `json:"hasReferences,omitempty"`
+	HasScripts             bool   `json:"hasScripts,omitempty"`
+	SourceDir              string `json:"sourceDir,omitempty"`
+	RootDir                string `json:"-"`
 }
 
 func isIgnoredSkillFile(rel string) bool {
@@ -102,6 +106,8 @@ func parseSkillFrontmatter(text, fallbackName string) SkillMeta {
 			meta.Category = val
 		case "trigger_keywords":
 			meta.TriggerKeywords = val
+		case "disable-model-invocation", "disable_model_invocation":
+			meta.DisableModelInvocation = strings.EqualFold(val, "true")
 		}
 	}
 	return meta
@@ -119,6 +125,16 @@ func (r *Registry) DiscoverSkills() []SkillMeta {
 	if len(dirs) == 0 {
 		return []SkillMeta{}
 	}
+	cacheKey := strings.Join(dirs, "\x00")
+	r.skillsMu.Lock()
+	if r.skillsCacheKey == cacheKey && time.Since(r.skillsCacheAt) < skillsCacheTTL {
+		cached := make([]SkillMeta, len(r.skillsCache))
+		copy(cached, r.skillsCache)
+		r.skillsMu.Unlock()
+		return cached
+	}
+	r.skillsMu.Unlock()
+
 	seen := make(map[string]struct{})
 	out := make([]SkillMeta, 0)
 	for _, base := range dirs {
@@ -155,6 +171,12 @@ func (r *Registry) DiscoverSkills() []SkillMeta {
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
+	r.skillsMu.Lock()
+	r.skillsCacheKey = cacheKey
+	r.skillsCache = make([]SkillMeta, len(out))
+	copy(r.skillsCache, out)
+	r.skillsCacheAt = time.Now()
+	r.skillsMu.Unlock()
 	return out
 }
 
@@ -260,11 +282,80 @@ func (r *Registry) ReadSkill(name, relFile string) (string, SkillMeta, string, e
 	return text, *found, rel, nil
 }
 
+// SkillInstructions builds a compact, category-grouped MCP initialize
+// instructions block advertising model-invoked skills (prioritizing skill-router
+// when present) while keeping disable-model-invocation skills out of the
+// auto-trigger catalog to respect Hub & Leaf invocation boundaries.
+func (r *Registry) SkillInstructions() string {
+	skills := r.DiscoverSkills()
+	if len(skills) == 0 {
+		return ""
+	}
+	var (
+		modelInvoked     []SkillMeta
+		userInvokedCount int
+		hasRouter        bool
+	)
+	for _, s := range skills {
+		if s.DisableModelInvocation {
+			userInvokedCount++
+			continue
+		}
+		if s.Name == "skill-router" {
+			hasRouter = true
+		}
+		modelInvoked = append(modelInvoked, s)
+	}
+
+	var b strings.Builder
+	b.WriteString("Workflow skills are available via read_skill(name) (or searchable via list_skills(query)).\n")
+	if hasRouter {
+		b.WriteString("For non-trivial or multi-step tasks when unsure which skill applies, call read_skill(\"skill-router\") FIRST to route to the right hub or leaf skill while respecting invocation boundaries.\n")
+	} else if len(modelInvoked) > 0 {
+		b.WriteString("Before starting a non-trivial task matching any skill below (e.g. architecture, debugging, code review, TDD, security, refactoring, UI, git/PR), call read_skill(name) FIRST and follow its workflow.\n")
+	}
+
+	if len(modelInvoked) > 0 {
+		byCat := make(map[string][]string)
+		for _, s := range modelInvoked {
+			cat := strings.TrimSpace(s.Category)
+			if cat == "" {
+				cat = "general"
+			}
+			byCat[cat] = append(byCat[cat], s.Name)
+		}
+		cats := make([]string, 0, len(byCat))
+		for c := range byCat {
+			cats = append(cats, c)
+		}
+		sort.Strings(cats)
+
+		if userInvokedCount > 0 {
+			fmt.Fprintf(&b, "Model-invoked skills (%d):", len(modelInvoked))
+		} else {
+			fmt.Fprintf(&b, "Available skills (%d):", len(modelInvoked))
+		}
+		for _, c := range cats {
+			names := byCat[c]
+			sort.Strings(names)
+			fmt.Fprintf(&b, "\n- %s: %s", c, strings.Join(names, ", "))
+		}
+	}
+
+	if userInvokedCount > 0 {
+		if len(modelInvoked) > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "User-invoked skills (%d marked disable-model-invocation): do NOT auto-invoke; only call read_skill(name) when the user explicitly names one or when routed to a leaf skill by skill-router.", userInvokedCount)
+	}
+	return b.String()
+}
+
 func (r *Registry) skillTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "list_skills",
-			Description: "List read-only skills from global skillsDirs.",
+			Description: "Search workflow skills by query or category.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -313,7 +404,7 @@ func (r *Registry) skillTools() []ToolDef {
 		},
 		{
 			Name:        "read_skill",
-			Description: "Read a skill's SKILL.md or relative reference/script file.",
+			Description: "Load matching workflow skill SKILL.md before starting tasks.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

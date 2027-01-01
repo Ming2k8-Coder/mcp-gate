@@ -395,6 +395,151 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 	if _, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd","file":"../../etc/passwd"}`)); err == nil {
 		t.Fatal("expected traversal outside skill dir to fail even when SkipJail is true")
 	}
+
+	// SkillInstructions builds a compact category-grouped catalog for MCP initialize.
+	inst := reg.SkillInstructions()
+	if !strings.Contains(inst, "Available skills (2):") || !strings.Contains(inst, "tdd") || !strings.Contains(inst, "unslop") {
+		t.Fatalf("unexpected SkillInstructions:\n%s", inst)
+	}
+
+	// Registry.List dynamically populates read_skill.name enum with discovered skills.
+	var foundReadSkill bool
+	for _, tm := range reg.List() {
+		if tm.Name != "read_skill" {
+			continue
+		}
+		foundReadSkill = true
+		if !strings.Contains(tm.Description, "(2 skills available)") {
+			t.Fatalf("expected skill count in read_skill description, got %q", tm.Description)
+		}
+		props, _ := tm.InputSchema["properties"].(map[string]any)
+		nameProp, _ := props["name"].(map[string]any)
+		enumVals, _ := nameProp["enum"].([]string)
+		if len(enumVals) != 2 {
+			t.Fatalf("expected 2 enum skill names on read_skill, got %+v", enumVals)
+		}
+	}
+	if !foundReadSkill {
+		t.Fatal("read_skill missing from Registry.List()")
+	}
+}
+
+func TestSkillInvocationClassificationAndRouter(t *testing.T) {
+	reg, cfg, _ := newTestRegistry(t)
+	ctx := context.Background()
+
+	skillsDir := t.TempDir()
+	writeSkill := func(name, content string) {
+		dir := filepath.Join(skillsDir, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSkill("skill-router", "---\nname: skill-router\ndescription: Route requests to hubs and leaves\ncategory: routing\n---\n# Router\n")
+	writeSkill("diagnosing-bugs", "---\nname: diagnosing-bugs\ndescription: Systematic bug diagnosis\ncategory: debugging\n---\n# Debug\n")
+	writeSkill("retro", "---\nname: retro\ndescription: Human-gated retrospective\ncategory: process\ndisable-model-invocation: true\n---\n# Retro\n")
+
+	if _, err := cfg.AddSkillsDir(skillsDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. SkillInstructions advertises model-invoked hubs + skill-router, excluding user-invoked names.
+	inst := reg.SkillInstructions()
+	for _, want := range []string{
+		`read_skill("skill-router") FIRST`,
+		"Model-invoked skills (2):",
+		"skill-router",
+		"diagnosing-bugs",
+		"User-invoked skills (1 marked disable-model-invocation)",
+	} {
+		if !strings.Contains(inst, want) {
+			t.Fatalf("expected %q in SkillInstructions:\n%s", want, inst)
+		}
+	}
+	if strings.Contains(inst, "retro") {
+		t.Fatalf("user-invoked skill name must not appear in auto-trigger SkillInstructions:\n%s", inst)
+	}
+
+	// 2. list_skills exposes disableModelInvocation metadata.
+	listOut, err := reg.Call(ctx, "list_skills", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("list_skills failed: %v", err)
+	}
+	if !strings.Contains(listOut, `"disableModelInvocation": true`) {
+		t.Fatalf("expected disableModelInvocation flag in list_skills output:\n%s", listOut)
+	}
+
+	// 3. read_skill still keeps all 3 skills in enum and embeds routing/auto list in description
+	// so clients that drop initialize.instructions (e.g. Gemini Web) still enforce Hub & Leaf rules.
+	for _, tm := range reg.List() {
+		if tm.Name != "read_skill" {
+			continue
+		}
+		for _, want := range []string{
+			`Call read_skill("skill-router") first for complex tasks.`,
+			"Auto (2): diagnosing-bugs, skill-router.",
+			"User-invoked (1): explicit/routed only.",
+		} {
+			if !strings.Contains(tm.Description, want) {
+				t.Fatalf("expected %q in read_skill description, got %q", want, tm.Description)
+			}
+		}
+		if strings.Contains(tm.Description, "retro") {
+			t.Fatalf("user-invoked skill name must not appear in read_skill description: %q", tm.Description)
+		}
+		props, _ := tm.InputSchema["properties"].(map[string]any)
+		nameProp, _ := props["name"].(map[string]any)
+		enumVals, _ := nameProp["enum"].([]string)
+		if len(enumVals) != 3 {
+			t.Fatalf("expected all 3 skills in read_skill enum, got %+v", enumVals)
+		}
+	}
+	if out, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"retro"}`)); err != nil || !strings.Contains(out, "# Retro") {
+		t.Fatalf("expected explicit read_skill on user-invoked skill to succeed, got out=%q err=%v", out, err)
+	}
+}
+
+func TestDiscoverSkillsCacheAndInvalidation(t *testing.T) {
+	reg, cfg, _ := newTestRegistry(t)
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	writeSkill := func(base, name string) {
+		d := filepath.Join(base, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: desc\n---\n# "+name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSkill(dir1, "alpha")
+	if _, err := cfg.AddSkillsDir(dir1); err != nil {
+		t.Fatal(err)
+	}
+	first := reg.DiscoverSkills()
+	if len(first) != 1 || first[0].Name != "alpha" {
+		t.Fatalf("unexpected initial skills: %+v", first)
+	}
+	// Mutating the returned slice must not corrupt cached entries.
+	first[0].Name = "mutated"
+	// Adding a new skill within TTL hits cache until TTL expires or skillsDirs changes.
+	writeSkill(dir1, "beta")
+	cached := reg.DiscoverSkills()
+	if len(cached) != 1 || cached[0].Name != "alpha" {
+		t.Fatalf("expected isolated cached result [alpha], got %+v", cached)
+	}
+	// Changing skillsDirs immediately invalidates the cache.
+	writeSkill(dir2, "gamma")
+	if _, err := cfg.AddSkillsDir(dir2); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := reg.DiscoverSkills()
+	if len(refreshed) != 3 {
+		t.Fatalf("expected cache invalidation on skillsDirs change (3 skills), got %+v", refreshed)
+	}
 }
 
 func TestToolAnnotationsAndDynamicFiltering(t *testing.T) {

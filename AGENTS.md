@@ -1,6 +1,6 @@
 # mcp-gate Agent Instructions
 
-Go 1.24 pure-stdlib MCP server (`cmd/mcp-gate`, `internal/*`) serving Gemini Web (HTTP/SSE tunnel), Antigravity (`agy` stdio plugin + `/swarm` CLI), and `omp`.
+Go 1.26 MCP server (`cmd/swarm-gate`, `internal/*`) with vetted minimal dependencies serving Gemini Web (HTTP/SSE tunnel), Antigravity (`agy` stdio plugin + `/swarm` CLI), and `omp`.
 
 ## Key Commands
 
