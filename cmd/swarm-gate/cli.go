@@ -117,7 +117,7 @@ Examples:
   swarm-gate ./my-project --tunnel cloudflare --enable-shell
   swarm-gate --read-only --tunnel none
   swarm-gate --rotate-token ./my-project
-`, version)
+`, currentVersion())
 }
 
 func parseCLI(args []string) (cliOptions, error) {

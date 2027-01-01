@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"sort"
@@ -174,7 +176,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/api/")
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/") || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -227,8 +229,14 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		serveIcon(w, r, "image/x-icon", dashboard.FaviconICO)
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon.svg":
 		serveIcon(w, r, "image/svg+xml", dashboard.IconSVG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/favicon-32x32.png":
+		serveIcon(w, r, "image/png", dashboard.Favicon32PNG)
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && (path == "/icon.png" || path == "/apple-touch-icon.png"):
 		serveIcon(w, r, "image/png", dashboard.IconPNG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/icon-512.png":
+		serveIcon(w, r, "image/png", dashboard.Icon512PNG)
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && path == "/site.webmanifest":
+		serveIcon(w, r, "application/manifest+json", []byte(siteWebManifest))
 	case path == "/.well-known/oauth-authorization-server" || path == "/.well-known/openid-configuration":
 		s.handleOAuthMeta(w, r, snap.PublicURL)
 	case path == "/.well-known/oauth-protected-resource" || strings.HasPrefix(path, "/.well-known/oauth-protected-resource/"):
@@ -268,6 +276,23 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.RemoteAuthMJS)
+	case r.Method == http.MethodGet && (strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/")):
+		rel := strings.TrimPrefix(path, "/dashboard/")
+		data, err := fs.ReadFile(dashboard.Assets, rel)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(rel, ".mjs") {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		} else if strings.HasSuffix(rel, ".css") {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		} else if ct := mime.TypeByExtension(rel); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(data)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
 		writeJSON(w, http.StatusOK, s.dashboardData(isRemoteSession))
 	case r.Method == http.MethodGet && path == "/api/status":
@@ -373,11 +398,33 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 func isIconPath(path string) bool {
 	switch path {
-	case "/favicon.ico", "/favicon.svg", "/icon.png", "/apple-touch-icon.png":
+	case "/favicon.ico", "/favicon.svg", "/favicon-32x32.png", "/icon.png", "/icon-512.png", "/apple-touch-icon.png", "/site.webmanifest":
 		return true
 	}
 	return false
 }
+
+const siteWebManifest = `{
+  "name": "MCP Gate",
+  "short_name": "MCP Gate",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
+`
 
 func serveIcon(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
 	w.Header().Set("Content-Type", contentType)
@@ -394,6 +441,10 @@ const publicRootHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <title>MCP Gate</title>
+<meta property="og:title" content="MCP Gate">
+<meta property="og:image" content="/icon-512.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon.png">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="shortcut icon" href="/favicon.ico">
@@ -848,7 +899,7 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 			"serverInfo": map[string]any{
 				"name":    "swarm-gate",
 				"title":   "MCP Gate",
-				"version": config.Version,
+				"version": config.BuildVersion(),
 			},
 		}
 		if inst := s.tools.SkillInstructions(); inst != "" {
@@ -1156,7 +1207,7 @@ func (s *Server) handleMCPGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":          "online",
 			"service":         "swarm-gate",
-			"version":         config.Version,
+			"version":         config.BuildVersion(),
 			"protocolVersion": "2025-03-26",
 			"toolsCount":      s.tools.Count(),
 			"tools":           s.tools.Names(),

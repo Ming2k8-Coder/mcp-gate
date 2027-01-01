@@ -1,8 +1,9 @@
 BINARY := bin/swarm-gate
-VERSION ?= 0.2.0
-LDFLAGS := -s -w -X main.version=$(VERSION)
+VERSION_FILE := internal/version/VERSION
+VERSION := $(shell tr -d '[:space:]' < $(VERSION_FILE))
+LDFLAGS := -s -w -X swarm-gate/internal/version.Version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint install-hooks bench bench-baseline clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check install-hooks bench bench-baseline bump-patch bump-minor bump-major clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/swarm-gate
@@ -36,6 +37,15 @@ bench:
 
 bench-baseline:
 	SWARM_GATE_UPDATE_BASELINE=1 go test -count=1 -run TestGenerateBaselineReport ./internal/bench/...
+
+bump-patch:
+	@python3 -c 'p=open("$(VERSION_FILE)").read().strip().split("."); p[2]=str(int(p[2])+1); v=".".join(p); open("$(VERSION_FILE)","w").write(v+"\n"); print("VERSION ->", v)'
+
+bump-minor:
+	@python3 -c 'p=open("$(VERSION_FILE)").read().strip().split("."); p[1]=str(int(p[1])+1); p[2]="0"; v=".".join(p); open("$(VERSION_FILE)","w").write(v+"\n"); print("VERSION ->", v)'
+
+bump-major:
+	@python3 -c 'p=open("$(VERSION_FILE)").read().strip().split("."); p[0]=str(int(p[0])+1); p[1]=p[2]="0"; v=".".join(p); open("$(VERSION_FILE)","w").write(v+"\n"); print("VERSION ->", v)'
 
 clean:
 	rm -rf bin dist

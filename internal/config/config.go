@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"swarm-gate/internal/version"
 	"sync"
 
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -33,7 +34,13 @@ type PasskeySummary struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-const Version = "0.1.0"
+// Version is the semantic version sourced from internal/version/VERSION (SSOT).
+var Version = version.Version
+
+// BuildVersion returns Version with optional VCS commit metadata (e.g. "0.2.1+5041927").
+func BuildVersion() string {
+	return version.BuildVersion()
+}
 
 var (
 	tokenPattern     = regexp.MustCompile(`^[0-9a-f]{32,}$`)
@@ -325,7 +332,7 @@ func (s *State) Snapshot() Snapshot {
 		})
 	}
 	return Snapshot{
-		Version:              Version,
+		Version:              BuildVersion(),
 		Port:                 s.Port,
 		ProjectRoot:          s.ProjectRoot,
 		Workspaces:           sortedWorkspacesLocked(s.Workspaces),
