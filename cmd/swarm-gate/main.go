@@ -207,6 +207,13 @@ func main() {
 		srv.StartQuotaPoller(context.Background(), 5*time.Minute)
 		defer srv.StopQuotaPoller()
 	}
+	if os.Getenv("SWARM_GATE_CRASH_SUPERVISOR") != "0" {
+		srv.StartCrashRecoverySupervisor(context.Background(), 2*time.Minute, tools.CrashRecoverySupervisor{
+			StaleAfter:  45 * time.Minute,
+			MaxAttempts: 3,
+		})
+		defer srv.StopCrashRecoverySupervisor()
+	}
 
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),

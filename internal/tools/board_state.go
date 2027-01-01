@@ -145,21 +145,22 @@ func validateBoardCriteria(criteria []boardCriterion, strict bool) error {
 }
 
 type boardTask struct {
-	Task      string           `json:"task"`
-	Area      string           `json:"area"`
-	Branch    string           `json:"branch,omitempty"`
-	File      string           `json:"file,omitempty"`
-	Note      string           `json:"note,omitempty"`
-	Priority  int              `json:"priority"`
-	Status    string           `json:"status"` // pending | claimed | done | failed
-	Agent     string           `json:"agent,omitempty"`
-	PR        string           `json:"pr,omitempty"`
-	Result    string           `json:"result,omitempty"`
-	Evidence  *boardEvidence   `json:"evidence,omitempty"`
-	Criteria  []boardCriterion `json:"criteria,omitempty"`
-	CreatedAt string           `json:"createdAt"`
-	UpdatedAt string           `json:"updatedAt"`
-	Heartbeat string           `json:"heartbeatAt,omitempty"`
+	Task             string           `json:"task"`
+	Area             string           `json:"area"`
+	Branch           string           `json:"branch,omitempty"`
+	File             string           `json:"file,omitempty"`
+	Note             string           `json:"note,omitempty"`
+	Priority         int              `json:"priority"`
+	Status           string           `json:"status"` // pending | claimed | done | failed
+	Agent            string           `json:"agent,omitempty"`
+	PR               string           `json:"pr,omitempty"`
+	Result           string           `json:"result,omitempty"`
+	Evidence         *boardEvidence   `json:"evidence,omitempty"`
+	Criteria         []boardCriterion `json:"criteria,omitempty"`
+	CreatedAt        string           `json:"createdAt"`
+	UpdatedAt        string           `json:"updatedAt"`
+	Heartbeat        string           `json:"heartbeatAt,omitempty"`
+	RecoveryAttempts int              `json:"recoveryAttempts,omitempty"`
 }
 
 type boardEvent struct {
