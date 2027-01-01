@@ -437,6 +437,22 @@
 
       <div class="card">
         <h3>
+          <span>Live Thinking-Step Stream</span>
+          <span class="card-head-actions">
+            <button id="swThinkingRefreshBtn" type="button">Refresh</button>
+            <span class="pill" id="swThinkingPill">0 steps</span>
+          </span>
+        </h3>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Thinking steps">
+          <table>
+            <thead><tr><th>Type</th><th>Tool</th><th>Text</th></tr></thead>
+            <tbody id="swThinkingBody"><tr><td colspan="3" class="muted">No thinking steps yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>
           <span>Task DAG &amp; Approval Inbox</span>
           <span class="card-head-actions">
             <span class="pill" id="swDagPill">0 nodes</span>

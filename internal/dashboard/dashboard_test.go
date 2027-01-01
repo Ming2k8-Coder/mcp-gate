@@ -23,12 +23,12 @@ func TestEmbeddedAssetsNonEmpty(t *testing.T) {
 		t.Fatalf("expected non-empty icon assets: svg=%d png=%d ico=%d",
 			len(IconSVG), len(IconPNG), len(FaviconICO))
 	}
-	for _, want := range []string{"swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn"} {
+	for _, want := range []string{"swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn", "swThinkingBody", "swThinkingRefreshBtn"} {
 		if !strings.Contains(HTML, want) {
 			t.Fatalf("expected dashboard HTML to contain %q", want)
 		}
 	}
-	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector"} {
+	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "/api/gemini/thinking", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector", "loadGeminiThinking"} {
 		if !strings.Contains(JS, want) {
 			t.Fatalf("expected dashboard JS bundle to reference %q", want)
 		}

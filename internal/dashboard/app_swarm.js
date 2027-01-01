@@ -751,8 +751,33 @@
     });
   }
 
+  async function loadGeminiThinking() {
+    const body = document.getElementById('swThinkingBody');
+    const pill = document.getElementById('swThinkingPill');
+    if (!body) return;
+    try {
+      const r = await fetch('/api/gemini/thinking', { cache: 'no-store', headers: { 'X-Swarm-Gate-Admin': adminToken } });
+      const d = await r.json();
+      const steps = Array.isArray(d.steps) ? d.steps : (Array.isArray(d) ? d : []);
+      if (pill) pill.textContent = `${steps.length} steps`;
+      if (!steps.length) {
+        body.innerHTML = '<tr><td colspan="3" class="muted">No thinking steps yet.</td></tr>';
+        return;
+      }
+      body.innerHTML = steps.slice(-20).reverse().map((s) => (
+        `<tr><td><span class="pill">${esc(s.stepType || s.type || 'THOUGHT')}</span></td><td><code>${esc(s.toolName || '-')}</code></td><td class="muted">${esc(s.text || '')}</td></tr>`
+      )).join('');
+    } catch (err) {
+      body.innerHTML = `<tr><td colspan="3" class="muted">Thinking stream failed: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  const thinkingRefreshBtn = document.getElementById('swThinkingRefreshBtn');
+  if (thinkingRefreshBtn) thinkingRefreshBtn.addEventListener('click', loadGeminiThinking);
+
   loadGeminiPool();
   loadGeminiAudit();
+  loadGeminiThinking();
 
   loadSwarm();
   setInterval(() => {
@@ -760,6 +785,7 @@
     if (panel && panel.classList.contains('active')) {
       loadSwarm();
       loadGeminiAudit();
+      loadGeminiThinking();
     }
   }, 5000);
 })();
