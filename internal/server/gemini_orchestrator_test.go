@@ -130,3 +130,28 @@ func TestGeminiUsageUpdateUsesBodyHeadersNotRequestHeaders(t *testing.T) {
 		t.Fatalf("expected body headers Retry-After with 429 to trigger cooldown, got %d: %s", rr2.Code, rr2.Body.String())
 	}
 }
+
+func TestGeminiDispatchFallbackTiersDoNotFakeSuccess(t *testing.T) {
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("SWARM_GATE_GEMINI_API_KEY", "")
+	t.Setenv("SWARM_GATE_LLAMA_CPP_URL", "")
+	srv := &Server{}
+
+	// Non-dry-run with no healthy Gemini Web accounts falls through to llama.cpp and must NOT return 200 ok:true.
+	raw, _ := json.Marshal(map[string]any{"role": "go", "prompt": "hi", "dryRun": false})
+	rr := httptest.NewRecorder()
+	srv.handleGeminiDispatch(rr, httptest.NewRequest(http.MethodPost, "/api/gemini/dispatch", bytes.NewReader(raw)))
+	if rr.Code != http.StatusServiceUnavailable || !bytes.Contains(rr.Body.Bytes(), []byte(`"local_llm_unconfigured"`)) {
+		t.Fatalf("expected 503 local_llm_unconfigured, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	// Dry-run still returns 200 with the chosen fallback route.
+	rawDry, _ := json.Marshal(map[string]any{"role": "go", "prompt": "hi", "dryRun": true})
+	rrDry := httptest.NewRecorder()
+	srv.handleGeminiDispatch(rrDry, httptest.NewRequest(http.MethodPost, "/api/gemini/dispatch", bytes.NewReader(rawDry)))
+	if rrDry.Code != http.StatusOK || !bytes.Contains(rrDry.Body.Bytes(), []byte(`"dryRun":true`)) {
+		t.Fatalf("expected 200 dryRun:true, got %d: %s", rrDry.Code, rrDry.Body.String())
+	}
+}
