@@ -1487,3 +1487,41 @@ tbody tr:hover {
     border: 2px solid Highlight;
   }
 }
+
+/* Parallel worker timeline / Gantt view */
+.gantt-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gantt-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.gantt-label {
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gantt-track {
+  position: relative;
+  height: 18px;
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.14);
+  overflow: hidden;
+}
+.gantt-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 4px;
+  background: #2563eb;
+  min-width: 10px;
+}
+.gantt-bar-done { background: #16a34a; }
+.gantt-bar-failed { background: #dc2626; }
+.gantt-bar-pending { background: #d97706; }

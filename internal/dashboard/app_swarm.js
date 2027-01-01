@@ -350,8 +350,36 @@
       renderTaskDAG();
       renderApprovalInbox();
       renderDlqInspector();
+      renderWorkerGantt();
       handleBoardEvents(events);
     } catch (_) {}
+  }
+
+  function renderWorkerGantt() {
+    const view = document.getElementById('swGanttView');
+    const pill = document.getElementById('swGanttPill');
+    if (!view) return;
+    const assigned = lastTasks.filter((t) => t.agent);
+    const byAgent = new Map();
+    assigned.forEach((t) => {
+      if (!byAgent.has(t.agent)) byAgent.set(t.agent, []);
+      byAgent.get(t.agent).push(t);
+    });
+    if (pill) pill.textContent = `${byAgent.size} lanes`;
+    if (!byAgent.size) {
+      view.innerHTML = '<div class="muted" style="font-size:12px">No active worker timelines yet.</div>';
+      return;
+    }
+    const entries = Array.from(byAgent.entries()).slice(0, 10);
+    view.innerHTML = entries.map(([agent, tasks]) => {
+      const n = Math.max(1, tasks.length);
+      const bars = tasks.slice(0, 8).map((t, idx) => {
+        const left = (idx / n) * 100;
+        const width = Math.max(8, (1 / n) * 100 - 1);
+        return `<span class="gantt-bar gantt-bar-${esc(t.status)}" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%" title="${esc(t.task)} [${esc(t.status)}]"></span>`;
+      }).join('');
+      return `<div class="gantt-row"><div class="gantt-label">${esc(agent)}</div><div class="gantt-track">${bars}</div></div>`;
+    }).join('');
   }
 
   function renderTaskDAG() {

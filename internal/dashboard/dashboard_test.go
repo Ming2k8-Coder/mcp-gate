@@ -23,17 +23,17 @@ func TestEmbeddedAssetsNonEmpty(t *testing.T) {
 		t.Fatalf("expected non-empty icon assets: svg=%d png=%d ico=%d",
 			len(IconSVG), len(IconPNG), len(FaviconICO))
 	}
-	for _, want := range []string{"swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn", "swThinkingBody", "swThinkingRefreshBtn"} {
+	for _, want := range []string{"swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn", "swThinkingBody", "swThinkingRefreshBtn", "swGanttView"} {
 		if !strings.Contains(HTML, want) {
 			t.Fatalf("expected dashboard HTML to contain %q", want)
 		}
 	}
-	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "/api/gemini/thinking", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector", "loadGeminiThinking"} {
+	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "/api/gemini/thinking", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector", "loadGeminiThinking", "renderWorkerGantt"} {
 		if !strings.Contains(JS, want) {
 			t.Fatalf("expected dashboard JS bundle to reference %q", want)
 		}
 	}
-	if !strings.Contains(CSS, "refill-ring") || !strings.Contains(CSS, "dag-grid") {
-		t.Fatal("expected dashboard CSS to define refill-ring and dag-grid styles")
+	if !strings.Contains(CSS, "refill-ring") || !strings.Contains(CSS, "dag-grid") || !strings.Contains(CSS, "gantt-view") {
+		t.Fatal("expected dashboard CSS to define refill-ring, dag-grid, and gantt-view styles")
 	}
 }
