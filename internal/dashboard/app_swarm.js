@@ -410,48 +410,51 @@
     });
   }
 
-  function renderApprovalInbox() {
+  async function renderApprovalInbox() {
     const body = document.getElementById('swApprovalBody');
     const pill = document.getElementById('swApprovalPill');
-    const pendingItems = lastTasks.filter((t) => t.status === 'pending' && (t.requiresApproval || /approv|review|security/i.test(String(t.note || ''))));
-    if (pill) pill.textContent = `${pendingItems.length} pending`;
-    if (!body) return;
-    if (!pendingItems.length) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">No pending approvals.</td></tr>';
-      return;
-    }
-    body.innerHTML = pendingItems.map((t) => `<tr>
-      <td><code>${esc(t.task)}</code></td>
-      <td><span class="pill">${esc(t.area || 'general')}</span></td>
-      <td>${esc(t.agent || 'unassigned')}</td>
-      <td class="muted">${esc(t.note || 'awaiting approval')}</td>
-      <td><div class="sw-actions">
-        <button type="button" data-appr-act="approve" data-task="${esc(t.task)}">Approve</button>
-        <button type="button" data-appr-act="reject" data-task="${esc(t.task)}">Reject</button>
-      </div></td>
-    </tr>`).join('');
-    body.querySelectorAll('button[data-appr-act]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const act = btn.getAttribute('data-appr-act');
-        const task = btn.getAttribute('data-task');
-        if (act === 'approve') {
-          swarmAction('board', {
-            action: 'claim',
-            task,
-            agent: 'dashboard-approved',
-            note: 'Approved via Approval Inbox',
-          }, `Approved ${task}`);
-        } else {
-          swarmAction('board', {
-            action: 'fail',
-            task,
-            agent: 'dashboard',
-            requeue: false,
-            note: 'Rejected via Approval Inbox',
-          }, `Rejected ${task}`);
-        }
+    if (!body && !pill) return;
+    try {
+      const r = await fetch('/api/approvals', { cache: 'no-store', headers: { 'X-Swarm-Gate-Admin': adminToken } });
+      if (!r.ok) return;
+      const d = await r.json();
+      const all = Array.isArray(d.approvals) ? d.approvals : [];
+      const pendingItems = all.filter((a) => a.status === 'pending');
+      if (pill) pill.textContent = `${pendingItems.length} pending`;
+      if (!body) return;
+      if (!pendingItems.length) {
+        body.innerHTML = '<tr><td colspan="5" class="muted">No pending approvals.</td></tr>';
+        return;
+      }
+      body.innerHTML = pendingItems.map((a) => `<tr>
+        <td><code>${esc(a.id)}</code></td>
+        <td><span class="pill">${esc(a.action || 'action')}</span></td>
+        <td>${esc(a.agent || 'unassigned')}</td>
+        <td class="muted">${esc(a.reason || 'awaiting approval')}</td>
+        <td><div class="sw-actions">
+          <button type="button" data-appr-act="approve" data-id="${esc(a.id)}">Approve</button>
+          <button type="button" data-appr-act="reject" data-id="${esc(a.id)}">Deny</button>
+        </div></td>
+      </tr>`).join('');
+      body.querySelectorAll('button[data-appr-act]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const approve = btn.getAttribute('data-appr-act') === 'approve';
+          const id = btn.getAttribute('data-id');
+          btn.disabled = true;
+          try {
+            await fetch('/api/approvals/decide', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ id, approve, by: 'dashboard' }),
+            });
+            showToast('Approval updated', `${approve ? 'Approved' : 'Denied'} ${id}`, approve ? 'ok' : 'warn');
+            renderApprovalInbox();
+          } catch (_) {
+            btn.disabled = false;
+          }
+        });
       });
-    });
+    } catch (_) {}
   }
 
   function renderDlqInspector() {

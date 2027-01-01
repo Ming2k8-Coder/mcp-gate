@@ -28,7 +28,7 @@ func TestEmbeddedAssetsNonEmpty(t *testing.T) {
 			t.Fatalf("expected dashboard HTML to contain %q", want)
 		}
 	}
-	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "/api/gemini/thinking", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector", "loadGeminiThinking", "renderWorkerGantt"} {
+	for _, want := range []string{"/api/gemini/audit", "/api/gemini/handoff", "/api/gemini/dispatch", "/api/gemini/thinking", "/api/approvals", "/api/approvals/decide", "renderRefillRing", "formatRefillCountdown", "renderTaskDAG", "renderApprovalInbox", "renderDlqInspector", "loadGeminiThinking", "renderWorkerGantt"} {
 		if !strings.Contains(JS, want) {
 			t.Fatalf("expected dashboard JS bundle to reference %q", want)
 		}
