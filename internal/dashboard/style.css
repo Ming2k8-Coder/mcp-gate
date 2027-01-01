@@ -1629,3 +1629,53 @@ tbody tr:hover {
   }
 }
 
+
+/* Live Agent Workshop M3E rebuild polish */
+.stage-kpi-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.stage-kpi {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--md-surface-low, var(--muted));
+  border: 1px solid var(--md-outline-variant, var(--border));
+  font-size: 12px;
+  color: var(--md-on-surface-variant, var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-kpi strong {
+  color: var(--md-on-surface, var(--foreground));
+  font-weight: 700;
+}
+
+.stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.stage-canvas-wrap {
+  border-radius: 16px;
+  border: 1px solid var(--md-outline-variant, var(--border));
+  overflow: hidden;
+  background: var(--md-surface-low, var(--muted));
+}
+
+.stage-inspector {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--md-surface-low, var(--muted));
+  border: 1px solid var(--md-outline-variant, var(--border));
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}

@@ -72,13 +72,15 @@ export function initAgentStage() {
   if (!ctx) return;
 
   const modeBtn = document.getElementById('stageModeBtn');
+  const speedBtn = document.getElementById('stageSpeedBtn');
   const partyBtn = document.getElementById('stagePartyBtn');
   const pauseBtn = document.getElementById('stagePauseBtn');
   const infoEl = document.getElementById('stageInfo');
   const badgeEl = document.getElementById('stageModeBadge');
 
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let paused = false;
+  let paused = Boolean(reducedMotion);
+  let speedMul = 1;
   let forceDemo = false;
   let liveWorkers = [];
   let boardCounts = { pending: 3, claimed: 2, done: 5, failed: 0 };
@@ -299,15 +301,41 @@ export function initAgentStage() {
         lastDoneCount = done;
         boardCounts = { pending, claimed, done, failed };
 
-        const workers = s.pool?.workers || [];
-        liveWorkers = workers.map((w) => ({
-          id: w.id,
-          role: w.role || 'worker',
-          status: w.status || 'idle',
-          task: w.currentTask || taskByAgent[w.id] || '',
-          calls: w.calls || 0,
-          errors: w.errors || 0,
-        }));
+        const workers = s.worker?.workers || s.pool?.workers || [];
+        const discovered = new Map();
+        for (const w of workers) {
+          discovered.set(w.id, {
+            id: w.id,
+            role: w.role || 'worker',
+            status: w.status || 'idle',
+            task: w.currentTask || taskByAgent[w.id] || '',
+            calls: w.calls || 0,
+            errors: w.errors || 0,
+          });
+        }
+        // Also auto-discover agents seen on claimed tasks or recent board events.
+        for (const t of tasks) {
+          if (t.status === 'claimed' && t.agent && !discovered.has(t.agent)) {
+            discovered.set(t.agent, {
+              id: t.agent, role: t.area || 'agent', status: 'busy', task: t.task, calls: 0, errors: 0,
+            });
+          }
+        }
+        for (const ev of (s.board?.events || []).slice(-30)) {
+          if (ev.agent && ev.agent !== 'coordinator' && !discovered.has(ev.agent)) {
+            discovered.set(ev.agent, {
+              id: ev.agent, role: ev.room || 'agent', status: 'idle', task: taskByAgent[ev.agent] || '', calls: 0, errors: 0,
+            });
+          }
+        }
+        liveWorkers = Array.from(discovered.values());
+
+        const setKpi = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setKpi('stageKpiPending', pending);
+        setKpi('stageKpiClaimed', claimed);
+        setKpi('stageKpiDone', done);
+        setKpi('stageKpiFailed', failed);
+        setKpi('stageKpiCalls', lastTotalCalls || (s.worker?.totalCalls || 0));
       }
     } catch (_) {
       // Offline or unauthenticated — keep demo choreography running smoothly.
@@ -401,40 +429,105 @@ export function initAgentStage() {
   }
 
   function drawBackground(dark) {
-    // Cozy workshop floor gradient
+    // Cozy Star-Office / Pixel-Agents inspired workshop room
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     if (dark) {
-      grad.addColorStop(0, '#131726');
-      grad.addColorStop(1, '#0d101b');
+      grad.addColorStop(0, '#14192a');
+      grad.addColorStop(0.24, '#111524');
+      grad.addColorStop(1, '#0b0e18');
     } else {
-      grad.addColorStop(0, '#f8faff');
-      grad.addColorStop(1, '#eef2ff');
+      grad.addColorStop(0, '#eef2ff');
+      grad.addColorStop(0.24, '#f8fafc');
+      grad.addColorStop(1, '#edf2fb');
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle isometric grid lines
-    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(79, 70, 229, 0.08)';
+    // Top wall + baseboard trim
+    const wallH = Math.max(32, Math.floor(height * 0.16));
+    ctx.fillStyle = dark ? 'rgba(30, 38, 60, 0.72)' : 'rgba(224, 231, 255, 0.65)';
+    ctx.fillRect(0, 0, width, wallH);
+    ctx.fillStyle = dark ? 'rgba(99, 102, 241, 0.25)' : 'rgba(79, 70, 229, 0.18)';
+    ctx.fillRect(0, wallH - 2, width, 2);
+
+    // Soft window panes & diagonal ambient light beams
+    const winCount = width > 640 ? 3 : 2;
+    for (let i = 0; i < winCount; i++) {
+      const wx = ((i + 0.5) / winCount) * width - 34;
+      const wy = 7;
+      const ww = 68;
+      const wh = Math.max(16, wallH - 15);
+      ctx.fillStyle = dark ? 'rgba(129, 140, 248, 0.14)' : 'rgba(255, 255, 255, 0.85)';
+      roundRect(ctx, wx, wy, ww, wh, 5);
+      ctx.fill();
+      // Light beam spilling onto floor
+      ctx.save();
+      const beam = ctx.createLinearGradient(wx, wallH, wx + 28, wallH + 92);
+      beam.addColorStop(0, dark ? 'rgba(129, 140, 248, 0.08)' : 'rgba(255, 255, 255, 0.42)');
+      beam.addColorStop(1, 'rgba(129, 140, 248, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(wx, wallH);
+      ctx.lineTo(wx + ww, wallH);
+      ctx.lineTo(wx + ww + 32, wallH + 92);
+      ctx.lineTo(wx - 12, wallH + 92);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle tile floor grid (below wall)
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.06)' : 'rgba(79, 70, 229, 0.065)';
     ctx.lineWidth = 1;
     const stepX = 36;
     const stepY = 26;
     for (let x = 0; x < width; x += stepX) {
       ctx.beginPath();
-      ctx.moveTo(x, 0);
+      ctx.moveTo(x, wallH);
       ctx.lineTo(x, height);
       ctx.stroke();
     }
-    for (let y = 0; y < height; y += stepY) {
+    for (let y = wallH; y < height; y += stepY) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
       ctx.stroke();
     }
 
+    // Cozy oval rug beneath the Lounge station
+    const lounge = stationPos('lounge');
+    ctx.save();
+    ctx.fillStyle = dark ? 'rgba(236, 72, 153, 0.11)' : 'rgba(236, 72, 153, 0.09)';
+    ctx.strokeStyle = dark ? 'rgba(236, 72, 153, 0.28)' : 'rgba(236, 72, 153, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(lounge.x, lounge.y + 8, Math.min(118, width * 0.16), 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Decorative corner potted plants
+    const drawPlant = (px, py) => {
+      ctx.save();
+      ctx.fillStyle = dark ? 'rgba(0,0,0,0.28)' : 'rgba(15,23,42,0.10)';
+      ctx.beginPath(); ctx.ellipse(px, py + 9, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = dark ? '#7c2d12' : '#c2410c';
+      roundRect(ctx, px - 7, py - 2, 14, 10, 3); ctx.fill();
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath(); ctx.arc(px - 4, py - 6, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath(); ctx.arc(px + 4, py - 7, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#059669';
+      ctx.beginPath(); ctx.arc(px, py - 11, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    drawPlant(24, height - 24);
+    drawPlant(width - 24, height - 24);
+
     // Dotted conveyor paths connecting stations
     ctx.save();
-    ctx.setLineDash([4, 6]);
-    ctx.strokeStyle = dark ? 'rgba(165, 180, 252, 0.22)' : 'rgba(79, 70, 229, 0.22)';
+    ctx.setLineDash([5, 7]);
+    ctx.strokeStyle = dark ? 'rgba(165, 180, 252, 0.25)' : 'rgba(79, 70, 229, 0.22)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     const order = ['queue', 'code', 'build', 'ship'];
@@ -653,7 +746,7 @@ export function initAgentStage() {
   }
 
   function renderFrame(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const dt = Math.min(0.05, (now - lastTime) / 1000) * speedMul;
     lastTime = now;
     if (!paused) step(dt);
 
@@ -691,7 +784,28 @@ export function initAgentStage() {
       hit.bubbleTimer = 3.5;
       spawnConfetti(hit.x, hit.y - 8, 8);
       if (infoEl) {
-        infoEl.textContent = `${hit.id} (${hit.role}) · ${hit.status} · station: ${hit.station} · calls: ${hit.calls} · errors: ${hit.errors}`;
+        const inspector = document.getElementById('stageInspector');
+        if (inspector) {
+          inspector.replaceChildren();
+          const addChip = (label, value, strong) => {
+            const chip = document.createElement('span');
+            chip.className = 'stage-kpi';
+            chip.textContent = label + ' ';
+            const val = document.createElement(strong ? 'strong' : 'span');
+            val.textContent = String(value);
+            chip.appendChild(val);
+            inspector.appendChild(chip);
+          };
+          addChip('Agent', hit.id, true);
+          addChip('Role', hit.role, false);
+          addChip('Status', hit.status, true);
+          addChip('Station', hit.station, false);
+          addChip('Calls', hit.calls, true);
+          addChip('Errors', hit.errors, hit.errors > 0);
+          if (hit.task) addChip('Task', hit.task, false);
+        } else {
+          infoEl.textContent = `${hit.id} (${hit.role}) · ${hit.status} · station: ${hit.station} · calls: ${hit.calls} · errors: ${hit.errors}`;
+        }
       }
       return;
     }
@@ -719,10 +833,17 @@ export function initAgentStage() {
       syncAgentRoster();
     });
   }
+  if (speedBtn) {
+    speedBtn.addEventListener('click', () => {
+      speedMul = speedMul === 1 ? 2 : 1;
+      speedBtn.textContent = `${speedMul}x`;
+    });
+  }
   if (partyBtn) {
     partyBtn.addEventListener('click', triggerParty);
   }
   if (pauseBtn) {
+    pauseBtn.textContent = paused ? 'Play' : 'Pause';
     pauseBtn.addEventListener('click', () => {
       paused = !paused;
       pauseBtn.textContent = paused ? 'Play' : 'Pause';
