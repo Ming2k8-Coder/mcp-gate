@@ -16,14 +16,17 @@ var AppMJS string
 //go:embed remote-auth.mjs
 var RemoteAuthMJS string
 
+//go:embed agent_stage.mjs
+var AgentStageMJS string
+
 //go:embed app_swarm.js
-var appSwarmJS string
+var AppSwarmJS string
 
 //go:embed app_overview.js
-var appOverviewJS string
+var AppOverviewJS string
 
 // JS combines embedded dashboard frontend modules for backward compatibility.
-var JS = AppMJS + "\n" + appSwarmJS + "\n" + appOverviewJS
+var JS = AppMJS + "\n" + AppSwarmJS + "\n" + AppOverviewJS
 
 //go:embed kit/* vendor/*
 var Assets embed.FS

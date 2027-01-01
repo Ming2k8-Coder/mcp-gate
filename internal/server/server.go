@@ -176,7 +176,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/") || strings.HasPrefix(path, "/api/")
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || path == "/dashboard/agent_stage.mjs" || path == "/dashboard/app_swarm.js" || path == "/dashboard/app_overview.js" || strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/") || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -276,6 +276,21 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.RemoteAuthMJS)
+	case r.Method == http.MethodGet && path == "/dashboard/agent_stage.mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.AgentStageMJS)
+	case r.Method == http.MethodGet && path == "/dashboard/app_swarm.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.AppSwarmJS)
+	case r.Method == http.MethodGet && path == "/dashboard/app_overview.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.AppOverviewJS)
 	case r.Method == http.MethodGet && (strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/")):
 		rel := strings.TrimPrefix(path, "/dashboard/")
 		data, err := fs.ReadFile(dashboard.Assets, rel)

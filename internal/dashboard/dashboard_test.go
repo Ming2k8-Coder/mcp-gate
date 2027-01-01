@@ -12,18 +12,18 @@ func TestEmbeddedAssetsNonEmpty(t *testing.T) {
 	if len(CSS) == 0 {
 		t.Fatal("expected non-empty embedded style.css")
 	}
-	if len(AppMJS) == 0 || len(RemoteAuthMJS) == 0 || len(appSwarmJS) == 0 || len(appOverviewJS) == 0 {
-		t.Fatalf("expected all embedded JS modules non-empty: app=%d auth=%d swarm=%d overview=%d",
-			len(AppMJS), len(RemoteAuthMJS), len(appSwarmJS), len(appOverviewJS))
+	if len(AppMJS) == 0 || len(RemoteAuthMJS) == 0 || len(AgentStageMJS) == 0 || len(AppSwarmJS) == 0 || len(AppOverviewJS) == 0 {
+		t.Fatalf("expected all embedded JS modules non-empty: app=%d auth=%d stage=%d swarm=%d overview=%d",
+			len(AppMJS), len(RemoteAuthMJS), len(AgentStageMJS), len(AppSwarmJS), len(AppOverviewJS))
 	}
-	if !strings.Contains(JS, AppMJS) || !strings.Contains(JS, appSwarmJS) || !strings.Contains(JS, appOverviewJS) {
+	if !strings.Contains(JS, AppMJS) || !strings.Contains(JS, AppSwarmJS) || !strings.Contains(JS, AppOverviewJS) {
 		t.Fatal("expected combined JS bundle to include core, swarm, and overview modules")
 	}
 	if len(IconSVG) == 0 || len(IconPNG) == 0 || len(FaviconICO) == 0 {
 		t.Fatalf("expected non-empty icon assets: svg=%d png=%d ico=%d",
 			len(IconSVG), len(IconPNG), len(FaviconICO))
 	}
-	for _, want := range []string{"swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn", "swThinkingBody", "swThinkingRefreshBtn", "swGanttView"} {
+	for _, want := range []string{"agentStageCanvas", "stageModeBtn", "stagePartyBtn", "swHandoffBody", "swAuditBody", "gemDispatchDryRunBtn", "swDagView", "swApprovalBody", "swDlqBody", "swDlqRetryAllBtn", "swDlqPurgeBtn", "swThinkingBody", "swThinkingRefreshBtn", "swGanttView"} {
 		if !strings.Contains(HTML, want) {
 			t.Fatalf("expected dashboard HTML to contain %q", want)
 		}
