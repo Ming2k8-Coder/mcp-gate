@@ -12,11 +12,11 @@ func TestEmbeddedAssetsNonEmpty(t *testing.T) {
 	if len(CSS) == 0 {
 		t.Fatal("expected non-empty embedded style.css")
 	}
-	if len(appCoreJS) == 0 || len(appSwarmJS) == 0 || len(appOverviewJS) == 0 {
-		t.Fatalf("expected all embedded JS modules non-empty: core=%d swarm=%d overview=%d",
-			len(appCoreJS), len(appSwarmJS), len(appOverviewJS))
+	if len(AppMJS) == 0 || len(RemoteAuthMJS) == 0 || len(appSwarmJS) == 0 || len(appOverviewJS) == 0 {
+		t.Fatalf("expected all embedded JS modules non-empty: app=%d auth=%d swarm=%d overview=%d",
+			len(AppMJS), len(RemoteAuthMJS), len(appSwarmJS), len(appOverviewJS))
 	}
-	if !strings.Contains(JS, appCoreJS) || !strings.Contains(JS, appSwarmJS) || !strings.Contains(JS, appOverviewJS) {
+	if !strings.Contains(JS, AppMJS) || !strings.Contains(JS, appSwarmJS) || !strings.Contains(JS, appOverviewJS) {
 		t.Fatal("expected combined JS bundle to include core, swarm, and overview modules")
 	}
 	if len(IconSVG) == 0 || len(IconPNG) == 0 || len(FaviconICO) == 0 {

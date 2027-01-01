@@ -170,7 +170,8 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 	}{
 		{"/", "text/html"},
 		{"/dashboard/style.css", "text/css"},
-		{"/dashboard/app.js", "application/javascript"},
+		{"/dashboard/app.mjs", "text/javascript"},
+		{"/dashboard/remote-auth.mjs", "text/javascript"},
 	} {
 		// When proxied through tunnel: "/" serves minimal public favicon HTML (no admin secret),
 		// while dashboard assets remain 404.
@@ -392,10 +393,22 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	// initialize advertises tools, resources, prompts
-	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
-	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) {
-		t.Fatalf("expected resources & prompts capabilities: %s", initOut)
+	// initialize advertises tools, resources, prompts (with listChanged) and skill instructions
+	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test-client","version":"1.2.3"}}}`)
+	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) || !strings.Contains(initOut, `"listChanged":true`) {
+		t.Fatalf("expected resources, prompts, and listChanged capabilities: %s", initOut)
+	}
+	if !strings.Contains(initOut, `"instructions"`) || !strings.Contains(initOut, "tdd") {
+		t.Fatalf("expected initialize instructions listing discovered skills: %s", initOut)
+	}
+	// Verify initialize recorded client protocolVersion in /api/dashboard
+	dashReq := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
+	dashReq.Host = "127.0.0.1:9494"
+	dashReq.Header.Set("X-Swarm-Gate-Admin", cfg.AdminSecret)
+	dashRec := httptest.NewRecorder()
+	h.ServeHTTP(dashRec, dashReq)
+	if !strings.Contains(dashRec.Body.String(), `"test-client"`) || !strings.Contains(dashRec.Body.String(), `"2025-11-25"`) {
+		t.Fatalf("expected mcpClients entry in /api/dashboard, got: %s", dashRec.Body.String())
 	}
 
 	// resources/list & resources/read
@@ -558,13 +571,13 @@ func TestDashboardTelemetryAndRecentCallsUI(t *testing.T) {
 		t.Fatalf("expected <th>Size</th> in dashboard HTML")
 	}
 
-	jsReq := httptest.NewRequest(http.MethodGet, "/dashboard/app.js", nil)
+	jsReq := httptest.NewRequest(http.MethodGet, "/dashboard/app.mjs", nil)
 	jsReq.Host = "127.0.0.1:9494"
 	jsRec := httptest.NewRecorder()
 	h.ServeHTTP(jsRec, jsReq)
 	jsBody := jsRec.Body.String()
 	if !strings.Contains(jsBody, "respBytes") || !strings.Contains(jsBody, "TRUNC") {
-		t.Fatalf("expected respBytes and TRUNC badge rendering in dashboard app.js")
+		t.Fatalf("expected respBytes and TRUNC badge rendering in dashboard app.mjs")
 	}
 }
 

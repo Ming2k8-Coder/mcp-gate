@@ -137,6 +137,15 @@ type Registry struct {
 	jobs   map[string]*Job
 	jobSeq int
 
+	skillsMu       sync.Mutex
+	skillsCacheKey string
+	skillsCache    []SkillMeta
+	skillsCacheAt  time.Time
+
+	listMu       sync.Mutex
+	listCacheKey string
+	listCache    []ToolMeta
+
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
 	hooks     HookChain
@@ -298,8 +307,38 @@ func (r *Registry) List() []ToolMeta {
 		wsDesc = "Workspace name"
 	}
 
+	var skills []SkillMeta
+	var availMask uint64
+	for i, t := range r.tools {
+		if t.Available != nil && t.Available() && i < 64 {
+			availMask |= 1 << i
+		}
+		if t.Name == "read_skill" {
+			skills = r.DiscoverSkills()
+		}
+	}
+	var keyBuf strings.Builder
+	fmt.Fprintf(&keyBuf, "%t|%t|%t|%t|%t|%d|%s", multiWS, r.allowAnyCwd, snap.SkipJail, snap.ShellEnabled, snap.ReadOnly, availMask, wsDesc)
+	for _, s := range skills {
+		keyBuf.WriteByte('|')
+		keyBuf.WriteString(s.Name)
+		if s.DisableModelInvocation {
+			keyBuf.WriteByte('!')
+		}
+	}
+	cacheKey := keyBuf.String()
+
+	r.listMu.Lock()
+	if r.listCacheKey == cacheKey && r.listCache != nil {
+		cached := make([]ToolMeta, len(r.listCache))
+		copy(cached, r.listCache)
+		r.listMu.Unlock()
+		return cached
+	}
+	r.listMu.Unlock()
+
 	out := make([]ToolMeta, 0, len(r.tools))
-	for _, t := range r.tools {
+	for i, t := range r.tools {
 		if !r.toolAllowed(t.Name) {
 			continue
 		}
@@ -312,10 +351,17 @@ func (r *Registry) List() []ToolMeta {
 		if t.Write && snap.ReadOnly {
 			continue
 		}
-		if t.Available != nil && !t.Available() {
-			continue
+		if t.Available != nil {
+			if i < 64 {
+				if availMask&(1<<i) == 0 {
+					continue
+				}
+			} else if !t.Available() {
+				continue
+			}
 		}
 		schema := t.InputSchema
+		desc := t.Description
 		if !t.NoWorkspace {
 			if r.allowAnyCwd {
 				schema = withCwdSchema(t.InputSchema)
@@ -323,9 +369,12 @@ func (r *Registry) List() []ToolMeta {
 				schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
 			}
 		}
+		if t.Name == "read_skill" && len(skills) > 0 {
+			schema, desc = withSkillEnumSchema(schema, desc, skills)
+		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
-			Description: t.Description,
+			Description: desc,
 			InputSchema: schema,
 			Annotations: map[string]any{
 				"readOnlyHint":    t.ReadOnly,
@@ -334,7 +383,75 @@ func (r *Registry) List() []ToolMeta {
 			},
 		})
 	}
+	r.listMu.Lock()
+	r.listCacheKey = cacheKey
+	r.listCache = make([]ToolMeta, len(out))
+	copy(r.listCache, out)
+	r.listMu.Unlock()
 	return out
+}
+
+func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (map[string]any, string) {
+	names := make([]string, len(skills))
+	var autoNames []string
+	userCount := 0
+	hasRouter := false
+	for i, s := range skills {
+		names[i] = s.Name
+		if s.DisableModelInvocation {
+			userCount++
+			continue
+		}
+		if s.Name == "skill-router" {
+			hasRouter = true
+		}
+		autoNames = append(autoNames, s.Name)
+	}
+	autoLabel := ""
+	if len(autoNames) > 0 {
+		const maxInlineAuto = 24
+		shown := autoNames
+		suffix := ""
+		if len(shown) > maxInlineAuto {
+			shown = shown[:maxInlineAuto]
+			suffix = ", ..."
+		}
+		autoLabel = strings.Join(shown, ", ") + suffix
+	}
+	switch {
+	case userCount > 0 && hasRouter:
+		desc = fmt.Sprintf(`Call read_skill("skill-router") first for complex tasks. Auto (%d): %s. User-invoked (%d): explicit/routed only.`,
+			len(autoNames), autoLabel, userCount)
+	case userCount > 0 && len(autoNames) > 0:
+		desc = fmt.Sprintf(`Load matching skill first. Auto (%d): %s. User-invoked (%d): explicit only.`,
+			len(autoNames), autoLabel, userCount)
+	case userCount > 0:
+		desc = fmt.Sprintf(`Load skill SKILL.md (%d user-invoked): explicit only.`, userCount)
+	case hasRouter:
+		desc = fmt.Sprintf(`Call read_skill("skill-router") first for complex tasks. (%d skills available)`, len(names))
+	default:
+		desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
+	}
+	if len(names) > 128 {
+		return base, desc
+	}
+	schema := maps.Clone(base)
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	var props map[string]any
+	if existing, ok := schema["properties"].(map[string]any); ok {
+		props = maps.Clone(existing)
+	} else {
+		props = make(map[string]any)
+	}
+	nameProp := map[string]any{
+		"type": "string",
+		"enum": names,
+	}
+	props["name"] = nameProp
+	schema["properties"] = props
+	return schema, desc
 }
 
 func withWorkspaceSchema(base map[string]any, desc string, required bool) map[string]any {

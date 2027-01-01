@@ -1,5 +1,4 @@
-(() => {
-  'use strict';
+import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
 
   const meta = document.querySelector('meta[name="swarm-gate-admin"]');
   const ADMIN = meta ? meta.content : '';
@@ -578,6 +577,10 @@
       $('togRO').checked = d.readOnly;
       $('togShell').checked = d.shellEnabled;
       if ($('togLSP')) $('togLSP').checked = !!d.lspEnabled;
+      if ($('togRemoteDash')) $('togRemoteDash').checked = !!d.remoteDashboard;
+      if ($('logoutForm')) $('logoutForm').style.display = d.isRemoteSession ? 'block' : 'none';
+      if ($('logoutFormMobile')) $('logoutFormMobile').style.display = d.isRemoteSession ? 'block' : 'none';
+      renderRemoteAuth({ $, esc, fmtTime }, d);
       if ($('lspDesc')) {
         const avail = Object.values(d.lspAvailable || {});
         const active = (d.lspActive || []).map((x) => x.language + ':' + x.binary);
@@ -784,6 +787,8 @@
   $('togRO').addEventListener('change', (e) => saveSetting('readOnly', e.target.checked));
   $('togShell').addEventListener('change', (e) => saveSetting('shellEnabled', e.target.checked));
   if ($('togLSP')) $('togLSP').addEventListener('change', (e) => saveSetting('lspEnabled', e.target.checked));
+  if ($('togRemoteDash')) $('togRemoteDash').addEventListener('change', (e) => saveSetting('remoteDashboard', e.target.checked));
+  bindRemoteAuth({ $, hdrs, flashBtn, onUpdate: tick });
   $('togRaw').addEventListener('change', (e) =>
     confirmToggle(
       e.target,
@@ -883,4 +888,3 @@
   initTabs();
   tick();
   setInterval(tick, 2000);
-})();

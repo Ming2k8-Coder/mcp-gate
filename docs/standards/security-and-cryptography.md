@@ -10,4 +10,8 @@
 3. **Flag Injection Prevention**: Validate user-supplied git/gh refs (`branch`, `base`, `head`, `pathspec`) so values starting with `-` are rejected before `exec.CommandContext`.
 4. **Constant-Time Auth (`internal/security/auth.go`)**: Compare bearer tokens and OAuth secrets using `crypto/subtle.ConstantTimeCompare` (`SafeEqual`). Generate tokens with `crypto/rand`.
 5. **SSRF Defense (`internal/security/fetch.go`)**: `fetch_url` enforces `https://` only, fail-closed DNS resolution, private/loopback IP blocking, IP pinning, redirect validation, and a 300 KB body cap.
-6. **Local-Only Admin Surface**: `/dashboard` and `/api/*` MUST reject non-loopback / tunneled traffic with `404`.
+6. **Admin Surface Isolation**: `/dashboard` and `/api/*` reject non-loopback / tunneled traffic with `404` by default. When opt-in `--remote-dashboard` (`remoteDashboard: true`) is enabled, remote `/dashboard` accepts Passkey (`internal/server/passkey.go`, WebAuthn), Dashboard Password (`internal/security/password.go`, `scrypt` hashed), or MCP token fallback (constant-time comparison, per-IP brute-force rate limiting, 7-day `HttpOnly; Secure; SameSite=Strict` session cookie), while `/api/*` still requires `X-Swarm-Gate-Admin` for CSRF defense.
+7. **External Dependency Policy (`go.mod`)**: Prefer the Go standard library first. Any external dependency added to root `go.mod` MUST be:
+   - Actively maintained by the Go team (`golang.org/x/*`) or an established, widely adopted open-source project used in major production ecosystems (no abandoned forks or single-maintainer micro-packages).
+   - Justified by a security-critical or protocol-complex requirement that stdlib does not provide (currently: `golang.org/x/crypto` for `scrypt` password hashing and `github.com/go-webauthn/webauthn` for WebAuthn/Passkeys).
+   - Kept minimal and pinned in `go.sum`, with `go vet`, `go test -race`, and vulnerability review before upgrades.

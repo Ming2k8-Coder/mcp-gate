@@ -10,8 +10,11 @@ var HTML string
 //go:embed style.css
 var CSS string
 
-//go:embed app.js
-var appCoreJS string
+//go:embed app.mjs
+var AppMJS string
+
+//go:embed remote-auth.mjs
+var RemoteAuthMJS string
 
 //go:embed app_swarm.js
 var appSwarmJS string
@@ -19,8 +22,8 @@ var appSwarmJS string
 //go:embed app_overview.js
 var appOverviewJS string
 
-// JS combines all dashboard frontend modules into a single embedded bundle.
-var JS = appCoreJS + "\n" + appSwarmJS + "\n" + appOverviewJS
+// JS combines embedded dashboard frontend modules for backward compatibility.
+var JS = AppMJS + "\n" + appSwarmJS + "\n" + appOverviewJS
 
 //go:embed icon.svg
 var IconSVG []byte

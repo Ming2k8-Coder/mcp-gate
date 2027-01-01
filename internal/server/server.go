@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"swarm-gate/internal/config"
 	"swarm-gate/internal/dashboard"
@@ -25,6 +27,14 @@ type sseSession struct {
 	done  chan struct{}
 }
 
+type mcpClientInfo struct {
+	Name            string `json:"name"`
+	Version         string `json:"version,omitempty"`
+	ProtocolVersion string `json:"protocolVersion"`
+	Method          string `json:"method"`
+	LastSeen        string `json:"lastSeen"`
+}
+
 type Server struct {
 	cfg       *config.State
 	tools     *tools.Registry
@@ -32,10 +42,15 @@ type Server struct {
 	tunnel    *tunnel.Manager
 	startedAt time.Time
 
-	mu          sync.Mutex
-	sseSessions map[string]*sseSession
-	mcpSessions map[string]time.Time
-	inFlight    map[string]context.CancelFunc
+	mu             sync.Mutex
+	sseSessions    map[string]*sseSession
+	mcpSessions    map[string]time.Time
+	mcpClients     map[string]mcpClientInfo
+	inFlight       map[string]context.CancelFunc
+	remoteSessions map[string]time.Time
+	loginFailures  map[string]loginFailureWindow
+	webauthnReg    map[string]webauthnChallenge
+	webauthnLogin  map[string]webauthnChallenge
 
 	orch       *geminiOrchestrator
 	poller     *quotaPollerState
@@ -45,14 +60,19 @@ type Server struct {
 
 func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun *tunnel.Manager) *Server {
 	return &Server{
-		cfg:         cfg,
-		tools:       reg,
-		oauth:       oauth,
-		tunnel:      tun,
-		startedAt:   time.Now(),
-		sseSessions: make(map[string]*sseSession),
-		mcpSessions: make(map[string]time.Time),
-		inFlight:    make(map[string]context.CancelFunc),
+		cfg:            cfg,
+		tools:          reg,
+		oauth:          oauth,
+		tunnel:         tun,
+		startedAt:      time.Now(),
+		sseSessions:    make(map[string]*sseSession),
+		mcpSessions:    make(map[string]time.Time),
+		mcpClients:     make(map[string]mcpClientInfo),
+		inFlight:       make(map[string]context.CancelFunc),
+		remoteSessions: make(map[string]time.Time),
+		loginFailures:  make(map[string]loginFailureWindow),
+		webauthnReg:    make(map[string]webauthnChallenge),
+		webauthnLogin:  make(map[string]webauthnChallenge),
 	}
 }
 
@@ -110,15 +130,70 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.js" || strings.HasPrefix(path, "/api/")
+	isLocal := security.IsLocalAdminRequest(r, snap.Port)
+	isRemoteSession := false
+
+	if path == "/dashboard/login" {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			s.handleRemoteLogin(w, r)
+			return
+		}
+		if r.Method == http.MethodGet {
+			serveRemoteLoginPage(w, http.StatusOK, "", len(snap.Passkeys) > 0)
+			return
+		}
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	if path == "/dashboard/passkey/login/begin" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handlePasskeyLoginBegin(w, r)
+		return
+	}
+	if path == "/dashboard/passkey/login/finish" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handlePasskeyLoginFinish(w, r)
+		return
+	}
+	if path == "/dashboard/logout" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handleRemoteLogout(w, r)
+		return
+	}
+
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
-		if !security.IsLocalAdminRequest(r, snap.Port) {
+		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 				servePublicRoot(w, r)
 				return
 			}
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
-			return
+			if !snap.RemoteDashboard {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+				return
+			}
+			if !s.isRemoteSessionValid(r) {
+				if path == "/dashboard" && r.Method == http.MethodGet {
+					serveRemoteLoginPage(w, http.StatusOK, "", len(snap.Passkeys) > 0)
+					return
+				}
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+				return
+			}
+			isRemoteSession = true
 		}
 		if strings.HasPrefix(path, "/api/") {
 			if len(snap.AdminIPAllowlist) > 0 {
@@ -183,15 +258,20 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.CSS)
-	case r.Method == http.MethodGet && path == "/dashboard/app.js":
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	case r.Method == http.MethodGet && path == "/dashboard/app.mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = io.WriteString(w, dashboard.JS)
+		_, _ = io.WriteString(w, dashboard.AppMJS)
+	case r.Method == http.MethodGet && path == "/dashboard/remote-auth.mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.RemoteAuthMJS)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
-		writeJSON(w, http.StatusOK, s.dashboardData())
+		writeJSON(w, http.StatusOK, s.dashboardData(isRemoteSession))
 	case r.Method == http.MethodGet && path == "/api/status":
-		d := s.dashboardData()
+		d := s.dashboardData(isRemoteSession)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":      d["status"],
 			"project":     d["project"],
@@ -218,12 +298,21 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"readOnly":        snap.ReadOnly,
 			"shellEnabled":    snap.ShellEnabled,
 			"lspEnabled":      snap.LSPEnabled,
+			"remoteDashboard": snap.RemoteDashboard,
 			"allowRawShell":   snap.AllowRawShell,
 			"skipJail":        snap.SkipJail,
 			"allowedCommands": snap.AllowedCommands,
 		})
 	case r.Method == http.MethodPost && path == "/api/settings":
 		s.handleUpdateSettings(w, r)
+	case r.Method == http.MethodPost && path == "/api/dashboard-password":
+		s.handleSetDashboardPassword(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/register/begin":
+		s.handlePasskeyRegisterBegin(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/register/finish":
+		s.handlePasskeyRegisterFinish(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/remove":
+		s.handlePasskeyRemove(w, r)
 	case r.Method == http.MethodPost && path == "/api/stop-job":
 		s.handleStopJob(w, r)
 	case r.Method == http.MethodPost && path == "/api/oauth/revoke":
@@ -343,7 +432,7 @@ func isPublicPath(path string) bool {
 	return strings.HasPrefix(path, "/.well-known/oauth-protected-resource/")
 }
 
-func (s *Server) dashboardData() map[string]any {
+func (s *Server) dashboardData(isRemoteSession bool) map[string]any {
 	snap := s.cfg.Snapshot()
 	stats := s.tools.Stats()
 	tok := s.cfg.GetToken()
@@ -358,45 +447,113 @@ func (s *Server) dashboardData() map[string]any {
 	s.mu.Unlock()
 
 	return map[string]any{
-		"status":            "online",
-		"version":           snap.Version,
-		"project":           snap.ProjectRoot,
-		"workspaces":        snap.Workspaces,
-		"workspaceRequired": len(snap.Workspaces) > 1,
-		"skillsDirs":        snap.SkillsDirs,
-		"skillsCount":       len(s.tools.DiscoverSkills()),
-		"recentProjects":    snap.RecentProjects,
-		"readOnly":          snap.ReadOnly,
-		"shellEnabled":      snap.ShellEnabled,
-		"lspEnabled":        snap.LSPEnabled,
-		"lspActive":         s.tools.LSPActiveStatus(),
-		"lspAvailable":      s.tools.LSPAvailableServers(),
-		"allowRawShell":     snap.AllowRawShell,
-		"skipJail":          snap.SkipJail,
-		"allowedCommands":   snap.AllowedCommands,
-		"toolsCount":        s.tools.Count(),
-		"toolNames":         s.tools.Names(),
-		"sseSessions":       sseCount,
-		"uptimeSec":         int64(time.Since(s.startedAt).Seconds()),
-		"startedAt":         s.startedAt.UTC().Format(time.RFC3339),
-		"totalCalls":        stats.TotalCalls,
-		"totalErrors":       stats.TotalErrors,
-		"totalRespBytes":    stats.TotalResponseBytes,
-		"totalTruncated":    stats.TotalTruncated,
-		"byTool":            stats.ByTool,
-		"recentCalls":       stats.RecentCalls,
-		"jobs":              s.tools.ListJobs(),
-		"publicUrl":         snap.PublicURL,
-		"staticPublicUrl":   snap.StaticPublicURL,
-		"cloudflareTunnel":  snap.CloudflareTunnel,
-		"configFile":        s.cfg.ConfigFile,
-		"tunnelMode":        snap.TunnelMode,
-		"tunnelError":       snap.TunnelError,
-		"mcpUrl":            mcpURL,
-		"localMcpUrl":       localMcpURL,
-		"oauthClients":      s.oauth.ListClients(),
-		"oauthPending":      s.oauth.ListPendingRequests(),
+		"status":               "online",
+		"version":              snap.Version,
+		"project":              snap.ProjectRoot,
+		"workspaces":           snap.Workspaces,
+		"workspaceRequired":    len(snap.Workspaces) > 1,
+		"skillsDirs":           snap.SkillsDirs,
+		"skillsCount":          len(s.tools.DiscoverSkills()),
+		"recentProjects":       snap.RecentProjects,
+		"readOnly":             snap.ReadOnly,
+		"shellEnabled":         snap.ShellEnabled,
+		"lspEnabled":           snap.LSPEnabled,
+		"remoteDashboard":      snap.RemoteDashboard,
+		"hasDashboardPassword": snap.HasDashboardPassword,
+		"passkeys":             snap.Passkeys,
+		"isRemoteSession":      isRemoteSession,
+		"lspActive":            s.tools.LSPActiveStatus(),
+		"lspAvailable":         s.tools.LSPAvailableServers(),
+		"allowRawShell":        snap.AllowRawShell,
+		"skipJail":             snap.SkipJail,
+		"allowedCommands":      snap.AllowedCommands,
+		"toolsCount":           s.tools.Count(),
+		"toolNames":            s.tools.Names(),
+		"sseSessions":          sseCount,
+		"uptimeSec":            int64(time.Since(s.startedAt).Seconds()),
+		"startedAt":            s.startedAt.UTC().Format(time.RFC3339),
+		"totalCalls":           stats.TotalCalls,
+		"totalErrors":          stats.TotalErrors,
+		"totalRespBytes":       stats.TotalResponseBytes,
+		"totalTruncated":       stats.TotalTruncated,
+		"byTool":               stats.ByTool,
+		"recentCalls":          stats.RecentCalls,
+		"jobs":                 s.tools.ListJobs(),
+		"publicUrl":            snap.PublicURL,
+		"staticPublicUrl":      snap.StaticPublicURL,
+		"cloudflareTunnel":     snap.CloudflareTunnel,
+		"configFile":           s.cfg.ConfigFile,
+		"tunnelMode":           snap.TunnelMode,
+		"tunnelError":          snap.TunnelError,
+		"mcpUrl":               mcpURL,
+		"localMcpUrl":          localMcpURL,
+		"oauthClients":         s.oauth.ListClients(),
+		"oauthPending":         s.oauth.ListPendingRequests(),
+		"mcpClients":           s.listMCPClients(),
 	}
+}
+
+func (s *Server) recordMCPClient(name, version, protocolVersion, method string) {
+	s.recordMCPClientOnce(name, version, protocolVersion, method)
+}
+
+// recordMCPClientOnce records a client observation and returns true if this
+// (name, protocolVersion, method) tuple was not previously recorded.
+func (s *Server) recordMCPClientOnce(name, version, protocolVersion, method string) bool {
+	if name == "" {
+		name = "unknown"
+	}
+	key := name + "@" + protocolVersion + ":" + method
+	s.mu.Lock()
+	_, exists := s.mcpClients[key]
+	s.mcpClients[key] = mcpClientInfo{
+		Name:            name,
+		Version:         version,
+		ProtocolVersion: protocolVersion,
+		Method:          method,
+		LastSeen:        time.Now().UTC().Format(time.RFC3339),
+	}
+	s.mu.Unlock()
+	return !exists
+}
+
+func sanitizeLogVal(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return s
+}
+
+func extractMetaProtocolVersion(params json.RawMessage) string {
+	if len(params) == 0 {
+		return ""
+	}
+	var wrap struct {
+		Meta map[string]any `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &wrap); err != nil || wrap.Meta == nil {
+		return ""
+	}
+	if v, ok := wrap.Meta["io.modelcontextprotocol/protocolVersion"].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+func (s *Server) listMCPClients() []mcpClientInfo {
+	s.mu.Lock()
+	out := make([]mcpClientInfo, 0, len(s.mcpClients))
+	for _, c := range s.mcpClients {
+		out = append(out, c)
+	}
+	s.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].LastSeen != out[j].LastSeen {
+			return out[i].LastSeen > out[j].LastSeen
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -485,6 +642,7 @@ func (s *Server) handleAddSkillsDir(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
+	s.notifySkillCatalogChanged()
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": abs, "skillsDirs": s.cfg.GetSkillsDirs()})
 }
 
@@ -501,7 +659,37 @@ func (s *Server) handleRemoveSkillsDir(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
+	s.notifySkillCatalogChanged()
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "skillsDirs": s.cfg.GetSkillsDirs()})
+}
+
+func (s *Server) notifySkillCatalogChanged() {
+	s.broadcastNotification("notifications/tools/list_changed")
+	s.broadcastNotification("notifications/resources/list_changed")
+	s.broadcastNotification("notifications/prompts/list_changed")
+}
+
+func (s *Server) broadcastNotification(method string) {
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  method,
+	})
+	if err != nil {
+		return
+	}
+	msg := string(payload)
+	s.mu.Lock()
+	sessions := make([]*sseSession, 0, len(s.sseSessions))
+	for _, sess := range s.sseSessions {
+		sessions = append(sessions, sess)
+	}
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		select {
+		case sess.ch <- msg:
+		default:
+		}
+	}
 }
 
 func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
@@ -546,6 +734,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		ReadOnly             *bool    `json:"readOnly"`
 		ShellEnabled         *bool    `json:"shellEnabled"`
 		LSPEnabled           *bool    `json:"lspEnabled"`
+		RemoteDashboard      *bool    `json:"remoteDashboard"`
 		AllowRawShell        *bool    `json:"allowRawShell"`
 		SkipJail             *bool    `json:"skipJail"`
 		AllowedCommands      []string `json:"allowedCommands"`
@@ -566,12 +755,19 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.tools.StopAllLSP()
 		}
 	}
+	if body.RemoteDashboard != nil {
+		s.cfg.SetRemoteDashboard(*body.RemoteDashboard)
+		if !*body.RemoteDashboard {
+			s.revokeAllRemoteSessions()
+		}
+	}
 	snap := s.cfg.Snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":         true,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
 		"lspEnabled":      snap.LSPEnabled,
+		"remoteDashboard": snap.RemoteDashboard,
 		"allowRawShell":   snap.AllowRawShell,
 		"skipJail":        snap.SkipJail,
 		"allowedCommands": snap.AllowedCommands,
@@ -627,25 +823,38 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 	case "initialize":
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
 		}
 		_ = json.Unmarshal(msg.Params, &p)
-		pv := p.ProtocolVersion
+		reqPV := strings.TrimSpace(p.ProtocolVersion)
+		pv := reqPV
 		if pv == "" {
 			pv = "2025-03-26"
 		}
-		return reply(map[string]any{
+		clientName := strings.TrimSpace(p.ClientInfo.Name)
+		clientVer := strings.TrimSpace(p.ClientInfo.Version)
+		s.recordMCPClient(clientName, clientVer, pv, "initialize")
+		log.Printf("[mcp] initialize client=%s version=%s protocolVersion=%s", clientName, clientVer, pv)
+		res := map[string]any{
 			"protocolVersion": pv,
 			"capabilities": map[string]any{
-				"tools":     map[string]any{},
-				"resources": map[string]any{},
-				"prompts":   map[string]any{},
+				"tools":     map[string]any{"listChanged": true},
+				"resources": map[string]any{"listChanged": true},
+				"prompts":   map[string]any{"listChanged": true},
 			},
 			"serverInfo": map[string]any{
 				"name":    "swarm-gate",
 				"title":   "MCP Gate",
 				"version": config.Version,
 			},
-		})
+		}
+		if inst := s.tools.SkillInstructions(); inst != "" {
+			res["instructions"] = inst
+		}
+		return reply(res)
 	case "notifications/initialized":
 		return nil
 	case "notifications/cancelled":
@@ -778,6 +987,10 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 			"isError": false,
 		})
 	default:
+		if strings.HasPrefix(msg.Method, "server/") || msg.Method == "subscriptions/listen" {
+			s.recordMCPClient("probe", "", "2026-07-28?", msg.Method)
+			log.Printf("[mcp] unsupported method=%s", msg.Method)
+		}
 		if len(msg.ID) == 0 || string(msg.ID) == "null" {
 			return nil
 		}
@@ -867,7 +1080,26 @@ func (s *Server) handleMCPPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessionID := r.Header.Get("Mcp-Session-Id")
+	hdrPV := sanitizeLogVal(r.Header.Get("Mcp-Protocol-Version"))
+	ua := sanitizeLogVal(r.UserAgent())
 	for _, m := range msgs {
+		metaPV := sanitizeLogVal(extractMetaProtocolVersion(m.Params))
+		method := sanitizeLogVal(m.Method)
+		if hdrPV != "" || metaPV != "" {
+			pv := metaPV
+			if pv == "" {
+				pv = hdrPV
+			}
+			if s.recordMCPClientOnce(ua, "", pv, method) {
+				//nolint:gosec // values are CR/LF-stripped and quoted via %q
+				log.Printf("[mcp] request method=%q hdrVersion=%q metaVersion=%q hasSession=%v ua=%q", method, hdrPV, metaPV, sessionID != "", ua)
+			}
+		} else if m.Method != "initialize" {
+			if s.recordMCPClientOnce(ua, "", "unspecified", method) {
+				//nolint:gosec // values are CR/LF-stripped and quoted via %q
+				log.Printf("[mcp] request method=%q hdrVersion=\"\" metaVersion=\"\" hasSession=%v ua=%q", method, sessionID != "", ua)
+			}
+		}
 		if m.Method == "initialize" {
 			if sid, err := config.RandomHex(16); err == nil {
 				sessionID = sid
