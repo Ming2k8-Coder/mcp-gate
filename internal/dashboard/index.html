@@ -85,31 +85,52 @@
         <span class="muted">Click any agent or floor tile in the Live Workshop</span>
       </div>
 
-      <div class="card stage-card">
-        <div class="stage-head">
+      <div class="card stage-card kb-stage-card">
+        <div class="stage-head kb-topbar">
           <div class="stage-title-wrap">
-            <h3>Live Agent Workshop</h3>
-            <span class="pill" id="stageModeBadge">Demo Swarm · 5 agents</span>
+            <h3>Board</h3>
+            <span class="pill" id="stageModeBadge">Demo · 5 agents</span>
+            <input type="search" id="kbSearchInput" class="kb-search" placeholder="Search tickets..." aria-label="Search tickets">
           </div>
           <div class="stage-controls">
+            <span class="kb-live-pulse"><span class="stage-dot" style="background:#10b981"></span><strong id="stageKpiClaimed">0</strong> working</span>
+            <span class="kb-mini-stat">Q <strong id="stageKpiPending">0</strong></span>
+            <span class="kb-mini-stat">Done <strong id="stageKpiDone">0</strong></span>
+            <span class="kb-mini-stat">Fail <strong id="stageKpiFailed">0</strong></span>
+            <span class="kb-mini-stat">Calls <strong id="stageKpiCalls">0</strong></span>
             <button id="stageModeBtn" type="button" class="stage-btn">Mode: Auto</button>
             <button id="stageSpeedBtn" type="button" class="stage-btn">1x</button>
             <button id="stagePartyBtn" type="button" class="stage-btn">Party</button>
             <button id="stagePauseBtn" type="button" class="stage-btn">Pause</button>
           </div>
         </div>
-        <div class="stage-kpi-strip" role="status" aria-label="Workshop live metrics">
-          <span class="stage-kpi"><span class="stage-dot" style="background:#f59e0b"></span>Queue <strong id="stageKpiPending">0</strong></span>
-          <span class="stage-kpi"><span class="stage-dot" style="background:#3b82f6"></span>Active <strong id="stageKpiClaimed">0</strong></span>
-          <span class="stage-kpi"><span class="stage-dot" style="background:#10b981"></span>Done <strong id="stageKpiDone">0</strong></span>
-          <span class="stage-kpi"><span class="stage-dot" style="background:#ef4444"></span>Failed <strong id="stageKpiFailed">0</strong></span>
-          <span class="stage-kpi"><span class="stage-dot" style="background:#8b5cf6"></span>Calls <strong id="stageKpiCalls">0</strong></span>
-        </div>
-        <div class="stage-canvas-wrap">
-          <canvas id="agentStageCanvas" aria-label="Live animated agent workshop"></canvas>
+        <div class="kb-shell" id="kbShell">
+          <canvas id="agentStageCanvas" class="kb-overlay-canvas" aria-label="Live agents working directly on Kanban cards"></canvas>
+          <aside class="kb-roster" aria-label="Agent roster">
+            <div class="kb-roster-head">Agents</div>
+            <div id="kbRosterList" class="kb-roster-list"></div>
+          </aside>
+          <div class="kb-board" id="kbBoard">
+            <div class="kb-col" data-kb-col="pending">
+              <div class="kb-col-head" data-kb-anchor="pending"><span>Pending</span><span class="kb-col-count" id="kbCntPending">0</span></div>
+              <div class="kb-col-body" id="kbColPending"></div>
+            </div>
+            <div class="kb-col" data-kb-col="working">
+              <div class="kb-col-head" data-kb-anchor="working"><span>Working</span><span class="kb-col-count" id="kbCntWorking">0</span></div>
+              <div class="kb-col-body" id="kbColWorking"></div>
+            </div>
+            <div class="kb-col" data-kb-col="review">
+              <div class="kb-col-head" data-kb-anchor="review"><span>In Review</span><span class="kb-col-count" id="kbCntReview">0</span></div>
+              <div class="kb-col-body" id="kbColReview"></div>
+            </div>
+            <div class="kb-col" data-kb-col="done">
+              <div class="kb-col-head" data-kb-anchor="done"><span>Done</span><span class="kb-col-count" id="kbCntDone">0</span></div>
+              <div class="kb-col-body" id="kbColDone"></div>
+            </div>
+          </div>
         </div>
         <div class="stage-inspector" id="stageInspector">
-          <span id="stageInfo" class="muted">Click any agent to inspect status, task &amp; stats — or click the floor to call the nearest agent over.</span>
+          <span id="stageInfo" class="muted">Click any agent or ticket card to inspect live status — agents hop directly between real Kanban cards.</span>
         </div>
       </div>
 
