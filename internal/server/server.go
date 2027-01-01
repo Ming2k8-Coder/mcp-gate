@@ -36,6 +36,10 @@ type Server struct {
 	sseSessions map[string]*sseSession
 	mcpSessions map[string]time.Time
 	inFlight    map[string]context.CancelFunc
+
+	orch     *geminiOrchestrator
+	poller   *quotaPollerState
+	approval *security.ApprovalGate
 }
 
 func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun *tunnel.Manager) *Server {

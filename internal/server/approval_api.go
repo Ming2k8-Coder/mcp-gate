@@ -6,15 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"swarm-gate/internal/security"
-)
-
-var (
-	approvalGateMu   sync.Mutex
-	approvalGateInst *security.ApprovalGate
 )
 
 func defaultApprovalGatePath() string {
@@ -29,12 +23,12 @@ func defaultApprovalGatePath() string {
 }
 
 func (s *Server) approvalGate() *security.ApprovalGate {
-	approvalGateMu.Lock()
-	defer approvalGateMu.Unlock()
-	if approvalGateInst == nil {
-		approvalGateInst = security.NewApprovalGate(defaultApprovalGatePath(), security.DefaultApprovalTTL)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.approval == nil {
+		s.approval = security.NewApprovalGate(defaultApprovalGatePath(), security.DefaultApprovalTTL)
 	}
-	return approvalGateInst
+	return s.approval
 }
 
 func (s *Server) handleApprovalsList(w http.ResponseWriter, r *http.Request) {
