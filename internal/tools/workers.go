@@ -59,7 +59,7 @@ func loadWorkerPool(path string) (workerPoolState, error) {
 
 func saveWorkerPool(path string, st workerPoolState) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
@@ -154,8 +154,11 @@ func (r *Registry) workerPoolTools() []ToolDef {
 				}
 				action := strings.ToLower(strings.TrimSpace(a.Action))
 				wid := strings.TrimSpace(a.Worker)
-				if wid == "" {
-					if id, ok := security.AgentIdentityFromContext(ctx); ok {
+				if id, ok := security.AgentIdentityFromContext(ctx); ok {
+					if wid != "" && wid != id.ID && !strings.EqualFold(id.Role, "leader") && action != "status" && action != "usage" && action != "list" {
+						return "", fmt.Errorf("agent token %q cannot impersonate worker %q", id.ID, wid)
+					}
+					if wid == "" {
 						wid = id.ID
 					}
 				}
