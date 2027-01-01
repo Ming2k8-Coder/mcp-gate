@@ -94,3 +94,39 @@ func TestGeminiOrchestratorEndpointsEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected audit response %d: %s", rrAudit.Code, rrAudit.Body.String())
 	}
 }
+
+func TestGeminiUsageUpdateUsesBodyHeadersNotRequestHeaders(t *testing.T) {
+	t.Setenv("SWARM_GATE_BOARD_DIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	srv := &Server{}
+
+	// Client sends Retry-After on the incoming HTTP request header; it must be ignored.
+	rawNoBodyHdr, _ := json.Marshal(map[string]any{
+		"endpointId":   "acc-clean",
+		"remainingPct": 80,
+		"statusCode":   http.StatusOK,
+	})
+	req1 := httptest.NewRequest(http.MethodPost, "/api/gemini/usage", bytes.NewReader(rawNoBodyHdr))
+	req1.Header.Set("Retry-After", "120")
+	rr1 := httptest.NewRecorder()
+	srv.handleGeminiUsageUpdate(rr1, req1)
+	if rr1.Code != http.StatusOK || !bytes.Contains(rr1.Body.Bytes(), []byte(`"cooldown":false`)) {
+		t.Fatalf("expected incoming request Retry-After header to be ignored, got %d: %s", rr1.Code, rr1.Body.String())
+	}
+
+	// Upstream headers passed in JSON body must be normalized and trigger cooldown on 429.
+	rawWithBodyHdr, _ := json.Marshal(map[string]any{
+		"endpointId":   "acc-limited",
+		"remainingPct": 50,
+		"statusCode":   http.StatusTooManyRequests,
+		"headers": map[string]string{
+			"Retry-After": "45",
+		},
+	})
+	req2 := httptest.NewRequest(http.MethodPost, "/api/gemini/usage", bytes.NewReader(rawWithBodyHdr))
+	rr2 := httptest.NewRecorder()
+	srv.handleGeminiUsageUpdate(rr2, req2)
+	if rr2.Code != http.StatusOK || !bytes.Contains(rr2.Body.Bytes(), []byte(`"cooldown":true`)) {
+		t.Fatalf("expected body headers Retry-After with 429 to trigger cooldown, got %d: %s", rr2.Code, rr2.Body.String())
+	}
+}

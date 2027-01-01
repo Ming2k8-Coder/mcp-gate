@@ -68,14 +68,15 @@ func (o *geminiOrchestrator) syncProfilesFromDisk(now time.Time) {
 
 func (s *Server) handleGeminiUsageUpdate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		EndpointID   string   `json:"endpointId"`
-		Roles        []string `json:"roles"`
-		RemainingPct float64  `json:"remainingPct"`
-		ResetAt      string   `json:"resetAt"`
-		RPMHeadroom  float64  `json:"rpmHeadroom"`
-		TPMHeadroom  float64  `json:"tpmHeadroom"`
-		StatusCode   int      `json:"statusCode"`
-		ErrorBody    string   `json:"errorBody"`
+		EndpointID   string            `json:"endpointId"`
+		Roles        []string          `json:"roles"`
+		RemainingPct float64           `json:"remainingPct"`
+		ResetAt      string            `json:"resetAt"`
+		RPMHeadroom  float64           `json:"rpmHeadroom"`
+		TPMHeadroom  float64           `json:"tpmHeadroom"`
+		StatusCode   int               `json:"statusCode"`
+		ErrorBody    string            `json:"errorBody"`
+		Headers      map[string]string `json:"headers"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
@@ -93,6 +94,12 @@ func (s *Server) handleGeminiUsageUpdate(w http.ResponseWriter, r *http.Request)
 			resetAt = ts
 		}
 	}
+	upstreamHdr := make(http.Header, len(req.Headers))
+	for k, v := range req.Headers {
+		if strings.TrimSpace(k) != "" {
+			upstreamHdr.Set(k, v)
+		}
+	}
 	o := s.orchestrator()
 	o.mu.Lock()
 	o.pool.Register(id, "")
@@ -107,7 +114,7 @@ func (s *Server) handleGeminiUsageUpdate(w http.ResponseWriter, r *http.Request)
 	}
 	o.pool.ReportQuota(id, req.RemainingPct, resetAt, now)
 	o.router.UpdateQuota(id, req.RemainingPct, resetAt, rpm, tpm, now)
-	rl := tools.NormalizeRateLimitHeaders("google", req.StatusCode, r.Header, req.ErrorBody, now)
+	rl := tools.NormalizeRateLimitHeaders("google", req.StatusCode, upstreamHdr, req.ErrorBody, now)
 	if rl.Limited {
 		o.pool.ReportFailure(id, rl.RetryAfter, rl.Reason, now)
 		o.router.ReportCallOutcome(id, false, 0, 0, now)
@@ -172,7 +179,10 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.EstimatedTokens > 0 {
-		if ok, wait := o.bucket.CanConsume(float64(req.EstimatedTokens), now); !ok {
+		o.mu.Lock()
+		ok, wait := o.bucket.CanConsume(float64(req.EstimatedTokens), now)
+		o.mu.Unlock()
+		if !ok {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
 				"ok":      false,
 				"error":   "token_bucket_exhausted",
@@ -183,7 +193,10 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if allowed, reason := o.breaker.Allow(now); !allowed {
+	o.mu.Lock()
+	allowed, reason := o.breaker.Allow(now)
+	o.mu.Unlock()
+	if !allowed {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"ok":      false,
 			"error":   "circuit_breaker_open",
@@ -193,8 +206,8 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	o.mu.Lock()
 	o.syncProfilesFromDisk(now)
-
 	var score float64
 	res, err := tools.ExecuteFallbackChain(traceID, tools.DefaultFallbackChain, o.audit, func(tier tools.ProviderTier) (string, error) {
 		switch tier {
@@ -213,13 +226,16 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 			return "", fmt.Errorf("unsupported_tier")
 		}
 	}, now)
+	o.mu.Unlock()
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": err.Error(), "traceId": traceID})
 		return
 	}
 
 	if req.EstimatedTokens > 0 {
+		o.mu.Lock()
 		o.bucket.Consume(float64(req.EstimatedTokens), now)
+		o.mu.Unlock()
 	}
 	if req.DryRun || res.Tier == tools.TierLlamaCpp {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -237,7 +253,9 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 
 	cookiePath, code, msg := resolveCookieForEndpoint(res.AccountID, "")
 	if code != 0 {
+		o.mu.Lock()
 		o.router.ReportCallOutcome(res.AccountID, false, 0, 0, now)
+		o.mu.Unlock()
 		writeJSON(w, code, map[string]any{"ok": false, "error": msg, "traceId": traceID, "endpointId": res.AccountID})
 		return
 	}
@@ -245,16 +263,20 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 	body, sendErr := tools.SendGeminiTurn(r.Context(), nil, geminiBaseURL(), cookiePath, "", "", "", req.Prompt)
 	elapsedMs := float64(time.Since(start).Milliseconds())
 	if sendErr != nil {
+		o.mu.Lock()
 		o.pool.ReportFailure(res.AccountID, 0, sendErr.Error(), now)
 		o.router.ReportCallOutcome(res.AccountID, false, elapsedMs, elapsedMs, now)
 		o.breaker.Record(http.StatusBadGateway, elapsedMs, 0, now)
+		o.mu.Unlock()
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": sendErr.Error(), "traceId": traceID, "endpointId": res.AccountID})
 		return
 	}
 	parsed := tools.ParseGeminiStreamGenerate([]byte(body))
+	o.mu.Lock()
 	o.pool.ReportSuccess(res.AccountID, now)
 	o.router.ReportCallOutcome(res.AccountID, true, elapsedMs, elapsedMs, now)
 	o.breaker.Record(http.StatusOK, elapsedMs, 0, now)
+	o.mu.Unlock()
 	if req.UseCache && strings.TrimSpace(req.Prompt) != "" && parsed.Text != "" {
 		o.cache.Set(tools.CacheKey(model, req.Prompt), parsed.Text, now)
 	}
@@ -313,6 +335,7 @@ func (s *Server) handleGeminiHandoffPost(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "handoff": cp})
 		return
 	}
+	o.mu.Lock()
 	cp, err := o.handoff.CreateHandoff(o.router, tools.HandoffRequest{
 		TaskID:             req.TaskID,
 		Role:               req.Role,
@@ -324,6 +347,7 @@ func (s *Server) handleGeminiHandoffPost(w http.ResponseWriter, r *http.Request)
 		PendingSummary:     req.PendingSummary,
 		Reason:             req.Reason,
 	}, now)
+	o.mu.Unlock()
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -337,11 +361,16 @@ func (s *Server) handleGeminiAudit(w http.ResponseWriter, _ *http.Request) {
 	if o.handoff != nil {
 		handoffs = o.handoff.ListHandoffs()
 	}
+	o.mu.Lock()
+	accounts := o.router.Snapshot()
+	pool := o.pool.Snapshot()
+	auditEntries := o.audit.Entries()
+	o.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
-		"accounts": o.router.Snapshot(),
-		"pool":     o.pool.Snapshot(),
-		"audit":    o.audit.Entries(),
+		"accounts": accounts,
+		"pool":     pool,
+		"audit":    auditEntries,
 		"handoffs": handoffs,
 	})
 }

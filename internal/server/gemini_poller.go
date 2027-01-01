@@ -69,9 +69,11 @@ func (s *Server) RefreshPoolQuotas(ctx context.Context, cookiesDir, targetEndpoi
 	client := p.client
 	p.mu.Unlock()
 
+	o.mu.Lock()
 	o.pool.DiscoverProfiles(cookiesDir, now)
 	target := strings.TrimSpace(targetEndpoint)
 	snap := o.pool.Snapshot()
+	o.mu.Unlock()
 
 	var results []QuotaPollResult
 	for _, slot := range snap {
@@ -92,7 +94,9 @@ func (s *Server) RefreshPoolQuotas(ctx context.Context, cookiesDir, targetEndpoi
 		}
 		refillUnix, exhausted, err := tools.FetchAndReportGeminiQuota(ctx, client, baseURL, o.pool, slot.EndpointID, slot.CookiePath, now)
 		if err != nil {
+			o.mu.Lock()
 			o.router.ReportCallOutcome(slot.EndpointID, false, 0, 0, now)
+			o.mu.Unlock()
 			results = append(results, QuotaPollResult{
 				EndpointID: slot.EndpointID,
 				OK:         false,
@@ -108,8 +112,10 @@ func (s *Server) RefreshPoolQuotas(ctx context.Context, cookiesDir, targetEndpoi
 		if exhausted {
 			remaining = 0
 		}
+		o.mu.Lock()
 		o.router.RegisterAccount(tools.AccountProfile{EndpointID: slot.EndpointID})
 		o.router.UpdateQuota(slot.EndpointID, remaining, resetAt, -1, -1, now)
+		o.mu.Unlock()
 		results = append(results, QuotaPollResult{
 			EndpointID: slot.EndpointID,
 			OK:         true,
