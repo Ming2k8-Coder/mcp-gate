@@ -219,7 +219,10 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 			score = dec.Score
 			return dec.EndpointID, nil
 		case tools.TierGeminiAPI:
-			return "", fmt.Errorf("api_tier_unconfigured")
+			if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" && strings.TrimSpace(os.Getenv("SWARM_GATE_GEMINI_API_KEY")) == "" {
+				return "", fmt.Errorf("api_tier_unconfigured")
+			}
+			return "gemini-api", nil
 		case tools.TierLlamaCpp:
 			return tools.LocalLLMFallbackEndpoint, nil
 		default:
@@ -232,15 +235,10 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.EstimatedTokens > 0 {
-		o.mu.Lock()
-		o.bucket.Consume(float64(req.EstimatedTokens), now)
-		o.mu.Unlock()
-	}
-	if req.DryRun || res.Tier == tools.TierLlamaCpp {
+	if req.DryRun {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":            true,
-			"dryRun":        req.DryRun,
+			"dryRun":        true,
 			"traceId":       traceID,
 			"tier":          res.Tier,
 			"endpointId":    res.AccountID,
@@ -249,6 +247,42 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 			"errors":        res.Errors,
 		})
 		return
+	}
+	if res.Tier == tools.TierGeminiAPI {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{
+			"ok":            false,
+			"error":         "api_tier_execution_not_implemented",
+			"traceId":       traceID,
+			"tier":          res.Tier,
+			"endpointId":    res.AccountID,
+			"fallbackDepth": res.FallbackDepth,
+			"errors":        res.Errors,
+		})
+		return
+	}
+	if res.Tier == tools.TierLlamaCpp {
+		status := http.StatusServiceUnavailable
+		errCode := "local_llm_unconfigured"
+		if strings.TrimSpace(os.Getenv("SWARM_GATE_LLAMA_CPP_URL")) != "" {
+			status = http.StatusNotImplemented
+			errCode = "local_llm_execution_not_implemented"
+		}
+		writeJSON(w, status, map[string]any{
+			"ok":            false,
+			"error":         errCode,
+			"traceId":       traceID,
+			"tier":          res.Tier,
+			"endpointId":    res.AccountID,
+			"fallbackDepth": res.FallbackDepth,
+			"errors":        res.Errors,
+		})
+		return
+	}
+
+	if req.EstimatedTokens > 0 {
+		o.mu.Lock()
+		o.bucket.Consume(float64(req.EstimatedTokens), now)
+		o.mu.Unlock()
 	}
 
 	cookiePath, code, msg := resolveCookieForEndpoint(res.AccountID, "")
