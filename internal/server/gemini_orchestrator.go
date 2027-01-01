@@ -26,16 +26,11 @@ type geminiOrchestrator struct {
 	breaker *tools.MultiLayerBreaker
 }
 
-var (
-	orchMu    sync.Mutex
-	orchBySrv = map[*Server]*geminiOrchestrator{}
-)
-
 func (s *Server) orchestrator() *geminiOrchestrator {
-	orchMu.Lock()
-	defer orchMu.Unlock()
-	if o, ok := orchBySrv[s]; ok {
-		return o
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.orch != nil {
+		return s.orch
 	}
 	handoffPath := ""
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
@@ -45,7 +40,7 @@ func (s *Server) orchestrator() *geminiOrchestrator {
 		handoffPath = filepath.Join(override, "handoffs.json")
 	}
 	hm, _ := tools.NewHandoffManager(handoffPath)
-	o := &geminiOrchestrator{
+	s.orch = &geminiOrchestrator{
 		pool:    tools.NewAccountPool(),
 		router:  tools.NewWeightedRouter(tools.DefaultRouterConfig()),
 		handoff: hm,
@@ -54,8 +49,7 @@ func (s *Server) orchestrator() *geminiOrchestrator {
 		bucket:  tools.NewTokenBucket(50000, 1000, time.Now().UTC()),
 		breaker: tools.NewMultiLayerBreaker(3, 5000, 30*time.Second, 2*time.Minute),
 	}
-	orchBySrv[s] = o
-	return o
+	return s.orch
 }
 
 func (o *geminiOrchestrator) syncProfilesFromDisk(now time.Time) {

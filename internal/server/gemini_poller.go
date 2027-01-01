@@ -33,27 +33,21 @@ type quotaPollerState struct {
 	running bool
 }
 
-var (
-	pollerMu    sync.Mutex
-	pollerBySrv = map[*Server]*quotaPollerState{}
-)
-
 func (s *Server) quotaPoller() *quotaPollerState {
-	pollerMu.Lock()
-	defer pollerMu.Unlock()
-	if p, ok := pollerBySrv[s]; ok {
-		return p
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poller != nil {
+		return s.poller
 	}
 	base := strings.TrimSpace(os.Getenv("SWARM_GATE_GEMINI_BASE_URL"))
 	if base == "" {
 		base = "https://gemini.google.com"
 	}
-	p := &quotaPollerState{
+	s.poller = &quotaPollerState{
 		baseURL: base,
 		client:  &http.Client{Timeout: 20 * time.Second},
 	}
-	pollerBySrv[s] = p
-	return p
+	return s.poller
 }
 
 // RefreshPoolQuotas discovers healthy cookie profiles from dir (defaulting to
