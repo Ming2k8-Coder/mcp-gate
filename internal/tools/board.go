@@ -108,12 +108,15 @@ func (r *Registry) boardTools() []ToolDef {
 				now := time.Now().UTC().Format(time.RFC3339)
 				action := strings.ToLower(strings.TrimSpace(a.Action))
 				agent := strings.TrimSpace(a.Agent)
-				if agent == "" {
-					if id, ok := security.AgentIdentityFromContext(ctx); ok {
-						agent = id.ID
-					} else {
-						agent = "agent"
+				if id, ok := security.AgentIdentityFromContext(ctx); ok {
+					if agent != "" && agent != id.ID && !strings.EqualFold(id.Role, "leader") && action != "status" && action != "health" {
+						return "", fmt.Errorf("agent token %q cannot impersonate %q", id.ID, agent)
 					}
+					if agent == "" {
+						agent = id.ID
+					}
+				} else if agent == "" {
+					agent = "agent"
 				}
 
 				if action == "next" {
