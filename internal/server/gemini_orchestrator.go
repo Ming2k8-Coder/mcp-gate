@@ -248,15 +248,17 @@ func (s *Server) handleGeminiDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	body, sendErr := tools.SendGeminiTurn(r.Context(), nil, "https://gemini.google.com", cookiePath, "", "", "", req.Prompt)
+	body, sendErr := tools.SendGeminiTurn(r.Context(), nil, geminiBaseURL(), cookiePath, "", "", "", req.Prompt)
 	elapsedMs := float64(time.Since(start).Milliseconds())
 	if sendErr != nil {
+		o.pool.ReportFailure(res.AccountID, 0, sendErr.Error(), now)
 		o.router.ReportCallOutcome(res.AccountID, false, elapsedMs, elapsedMs, now)
 		o.breaker.Record(http.StatusBadGateway, elapsedMs, 0, now)
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": sendErr.Error(), "traceId": traceID, "endpointId": res.AccountID})
 		return
 	}
 	parsed := tools.ParseGeminiStreamGenerate([]byte(body))
+	o.pool.ReportSuccess(res.AccountID, now)
 	o.router.ReportCallOutcome(res.AccountID, true, elapsedMs, elapsedMs, now)
 	o.breaker.Record(http.StatusOK, elapsedMs, 0, now)
 	if req.UseCache && strings.TrimSpace(req.Prompt) != "" && parsed.Text != "" {

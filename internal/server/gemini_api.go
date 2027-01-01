@@ -14,6 +14,13 @@ import (
 	"swarm-gate/internal/tools"
 )
 
+func geminiBaseURL() string {
+	if base := strings.TrimSpace(os.Getenv("SWARM_GATE_GEMINI_BASE_URL")); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	return "https://gemini.google.com"
+}
+
 func resolveCookieForEndpoint(endpointID, explicitPath string) (string, int, string) {
 	cookiePath := strings.TrimSpace(explicitPath)
 	if cookiePath == "" {
@@ -76,7 +83,7 @@ func (s *Server) handleGeminiSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, errCode, map[string]any{"error": errMsg})
 		return
 	}
-	body, err := tools.SendGeminiTurn(r.Context(), nil, "https://gemini.google.com", cookiePath, convID, responseID, choiceID, req.Prompt)
+	body, err := tools.SendGeminiTurn(r.Context(), nil, geminiBaseURL(), cookiePath, convID, responseID, choiceID, req.Prompt)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
@@ -130,7 +137,7 @@ func (s *Server) handleGeminiBroadcast(w http.ResponseWriter, r *http.Request) {
 			if code != 0 {
 				return 0, errors.New(msg)
 			}
-			b, err := tools.SendGeminiTurn(ctx, nil, "https://gemini.google.com", cp, slot.ConvID, slot.ResponseID, slot.ChoiceID, prompt)
+			b, err := tools.SendGeminiTurn(ctx, nil, geminiBaseURL(), cp, slot.ConvID, slot.ResponseID, slot.ChoiceID, prompt)
 			if err != nil {
 				return 0, err
 			}
@@ -164,6 +171,15 @@ func (s *Server) handleGeminiPool(w http.ResponseWriter, r *http.Request) {
 		Missing       []string `json:"missing,omitempty"`
 		Expired       []string `json:"expired,omitempty"`
 		Warnings      []string `json:"warnings,omitempty"`
+		RemainingPct  *float64 `json:"remainingPct,omitempty"`
+		ResetAt       string   `json:"resetAt,omitempty"`
+		CooldownUntil string   `json:"cooldownUntil,omitempty"`
+		OKCount       int      `json:"okCount,omitempty"`
+		ErrCount      int      `json:"errCount,omitempty"`
+	}
+	poolByID := map[string]tools.AccountSlot{}
+	for _, slot := range s.orchestrator().pool.Snapshot() {
+		poolByID[slot.EndpointID] = slot
 	}
 	var out []profileView
 	now := time.Now()
@@ -181,7 +197,7 @@ func (s *Server) handleGeminiPool(w http.ResponseWriter, r *http.Request) {
 			out = append(out, profileView{EndpointID: id, OK: false, Warnings: []string{err.Error()}})
 			continue
 		}
-		out = append(out, profileView{
+		pv := profileView{
 			EndpointID:    id,
 			Mode:          rep.Mode,
 			OK:            rep.OK,
@@ -190,7 +206,20 @@ func (s *Server) handleGeminiPool(w http.ResponseWriter, r *http.Request) {
 			Missing:       rep.Missing,
 			Expired:       rep.Expired,
 			Warnings:      rep.Warnings,
-		})
+		}
+		if slot, ok := poolByID[id]; ok {
+			pct := slot.RemainingPct
+			pv.RemainingPct = &pct
+			if !slot.ResetAt.IsZero() {
+				pv.ResetAt = slot.ResetAt.UTC().Format(time.RFC3339)
+			}
+			if !slot.CooldownUntil.IsZero() {
+				pv.CooldownUntil = slot.CooldownUntil.UTC().Format(time.RFC3339)
+			}
+			pv.OKCount = slot.OKCount
+			pv.ErrCount = slot.ErrCount
+		}
+		out = append(out, pv)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].EndpointID < out[j].EndpointID })
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profiles": out})
