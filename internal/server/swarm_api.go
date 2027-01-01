@@ -41,7 +41,7 @@ func (s *Server) handleSwarmAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	out, err := s.tools.Call(r.Context(), req.Target, raw)
+	out, err := s.tools.CallInternal(r.Context(), req.Target, raw)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
