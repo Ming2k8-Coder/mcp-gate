@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"swarm-gate/internal/security"
+	"swarm-gate/internal/tools"
 )
 
 type agentLinkStore struct {
@@ -225,7 +227,27 @@ func (s *Server) handleAgentLinksRevoke(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed})
+	var pausedWorkspaces []string
+	var requeuedTasks []string
+	if removed > 0 && s.cfg != nil {
+		now := time.Now().UTC()
+		reason := "agent token revoked"
+		for _, ws := range s.cfg.ListWorkspaces() {
+			if paused, err := tools.PauseWorkerSlot(ws.Name, id, reason); err == nil && paused {
+				pausedWorkspaces = append(pausedWorkspaces, ws.Name)
+			}
+			if reqTasks, err := tools.RequeueAgentBoardTasks(ws.Name, id, reason, now); err == nil && len(reqTasks) > 0 {
+				requeuedTasks = append(requeuedTasks, reqTasks...)
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"removed":          removed,
+		"pausedWorkspaces": pausedWorkspaces,
+		"requeuedTasks":    requeuedTasks,
+	})
 }
 
 func verifyAgentLink(candidate string) (security.AgentIdentity, bool) {
